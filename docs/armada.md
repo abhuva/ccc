@@ -90,6 +90,13 @@ the socket at
 proxy connects as root over that socket. Use Tailscale 1.104.4 or newer for
 the Unix backend. [Tailscale advisory](https://tailscale.com/security-bulletins#ts-2026-016)
 
+On the Retroid, Tailscale 1.106.4 starts at boot through the
+`20-armada-upstream.conf` override for `tailscaled.service`. The user unit
+`voice-harness-phone.service` starts the same local harness and its phone
+gateway when KDE starts. Open the device's private Tailscale HTTPS name from
+a phone or computer on the same Tailnet. For voice, the phone browser can
+supply microphone input after the user grants access.
+
 ## Retroid verification
 
 On Armada 20261109.dfed5d6, Monitor ran in KDE Wayland at 100%, 125%, and
@@ -108,11 +115,14 @@ unprivileged socket connection. The WebRTC gateway uses DTLS 1.2 with
 aiortc 1.17 on OpenSSL 4.1.
 [OpenSSL 4.1 release notes](https://github.com/openssl/openssl/releases/tag/openssl-4.1.0)
 
+From the Windows Tailnet peer, the Retroid's HTTPS page loaded with a valid
+certificate, authenticated HTTPS and WebSocket requests listed sessions,
+and a session request without the required origin was denied. Tailscale Serve
+reports private access and proxies to the application's mode-0600 Unix socket.
+
 The internal microphone still has no PipeWire capture source. Physical
 touch, external microphone capture, device suspend/resume, signed-in provider
-sessions, voice cloning, and an end-to-end Tailscale Serve connection remain
-unverified. The device's Tailscale 1.102.5 needs an update before enabling that
-proxy.
+sessions, voice cloning, and live phone audio over Tailscale remain unverified.
 
 [Platform decision](adr/061-native-armada-host.md) |
 [Workflow verification](operations.md#verification)
