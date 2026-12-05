@@ -14,6 +14,7 @@
   <link rel="stylesheet" href="/file_editor.css">
   <link rel="stylesheet" href="/tasks.css">
   <link rel="stylesheet" href="/supernote.css">
+  <link rel="stylesheet" href="/handheld.css">
   <script type="module" src="/workspace.js"></script>
 </head>
 <body>
@@ -30,6 +31,7 @@
       <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
     </div>
     <div class="workspace-actions">
+      <select id="handheld-panel" aria-label="Open panel" hidden></select>
       <div class="host-control">
         <button id="connection" class="connection" type="button" disabled>
           <i aria-hidden="true"></i><span aria-live="polite">Connecting…</span>
@@ -45,6 +47,10 @@
         aria-pressed="false" aria-keyshortcuts="F11" title="Toggle fullscreen (F11)">
         <span aria-hidden="true">⛶</span>
       </button>
+      <select id="handheld-zoom" aria-label="Workspace zoom" hidden>
+        <option value="100">100%</option><option value="125">125%</option><option value="150">150%</option>
+      </select>
+      <button id="handheld-keyboard" type="button" aria-controls="touch-keyboard" aria-expanded="false" hidden>Keyboard</button>
     </div>
   </header>
   <dialog id="stop-harness" aria-labelledby="stop-harness-title" aria-describedby="stop-harness-detail">
@@ -85,6 +91,7 @@
       </div>
     </aside>
   </div>
+  <div id="touch-keyboard" role="group" aria-label="Touch keyboard" hidden></div>
   <footer class="workspace-status-bar">
     <div class="workspace-status-start">
       <button id="workspace-name" type="button" popovertarget="saved-workspaces" disabled>

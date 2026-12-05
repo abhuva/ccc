@@ -1,4 +1,4 @@
-"""Compose the headless Windows host or open its Monitor workspace."""
+"""Compose the local headless host or open its Monitor workspace."""
 
 import argparse
 from ipaddress import IPv4Address
@@ -38,11 +38,13 @@ def headless_loop(app, application, origin, tasks):
 
     timer.timeout.connect(finish_when_stopped)
     timer.start()
-    previous = signal.signal(signal.SIGINT, lambda *_args: application.close())
+    signals = (signal.SIGINT, signal.SIGTERM) if sys.platform == "linux" else (signal.SIGINT,)
+    previous = {sig: signal.signal(sig, lambda *_args: application.close()) for sig in signals}
     try:
         return app.exec()
     finally:
-        signal.signal(signal.SIGINT, previous)
+        for sig, handler in previous.items():
+            signal.signal(sig, handler)
         timer.stop()
 
 
@@ -76,6 +78,7 @@ def main():
     parser.add_argument("--headless", action="store_true", help="Run the host without desktop widgets")
     parser.add_argument("--phone-port", type=int, default=8768, help="Phone server loopback port")
     parser.add_argument("--phone-origin", help="Private HTTPS origin exposed by Tailscale Serve")
+    parser.add_argument("--phone-unix", action="store_true", help="Use a root-only Linux proxy connection for the phone gateway")
     parser.add_argument("--phone-ice-address", type=IPv4Address, help="IPv4 address offered for WebRTC")
     args = parser.parse_args()
     if not 1 <= args.phone_port <= 65535:
@@ -94,6 +97,10 @@ def main():
             parser.error("--phone-origin must be an HTTPS origin, such as https://laptop.example.ts.net")
     root = args.root.resolve()
     settings = Settings(root, (args.assets or root / "var").resolve())
+    if args.phone_unix and (sys.platform != "linux" or not args.phone or not args.phone_origin):
+        parser.error("--phone-unix needs Linux, --phone and an HTTPS --phone-origin")
+    if sys.platform == "linux" and args.phone and args.phone_origin and not args.phone_unix:
+        parser.error("Private HTTPS phone access on Linux requires --phone-unix")
     app = QCoreApplication([sys.argv[0]])
     if not (args.headless or args.phone):
         return 0 if launch_monitor(root, settings.assets) else 1
@@ -116,10 +123,12 @@ def main():
             try:
                 from .phone_server import PhoneServer
             except ImportError:
-                raise VoiceError("Install the optional phone runtime with scripts/setup-phone.ps1.") from None
+                installer = "bash scripts/setup-armada.sh --phone" if sys.platform == "linux" else "scripts/setup-phone.ps1"
+                raise VoiceError(f"Install the optional phone runtime with {installer}.") from None
             address = str(args.phone_ice_address) if args.phone_ice_address else None
+            phone_socket = settings.local / "phone-serve" / "serve.sock" if args.phone_unix else None
             phone = PhoneServer(args.phone_port, origin, address, application.start_call, application.stop,
-                                sessions=application.phone_sessions, application=application)
+                                sessions=application.phone_sessions, application=application, unix_path=phone_socket)
             application.attach_phone(phone.gateway)
             phone.start()
         monitor = MonitorServer(root, MonitorService(application, origin if phone else None, headless=True))

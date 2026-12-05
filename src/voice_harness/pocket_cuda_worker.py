@@ -59,10 +59,10 @@ def load_silencio(root, preset, temperature, device):
     return tts.sample_rate, generate
 
 
-def load_pocket(config, preset, temperature):
+def load_pocket(config, preset, temperature, device):
     from pocket_tts import TTSModel
 
-    model = TTSModel.load_model(config=Path(config).resolve(), temp=temperature).eval().to("cuda:0")
+    model = TTSModel.load_model(config=Path(config).resolve(), temp=temperature).eval().to(device)
     voice = model.get_state_for_audio_prompt(Path(preset).resolve())
     return model.sample_rate, lambda text, stop: model.generate_audio_stream(voice, text, stop=stop)
 
@@ -72,17 +72,19 @@ def main():
     # Keep model-library diagnostics out of the binary channel.
     sys.stdout = sys.stderr
     packages, config, preset, temperature, *selection = sys.argv[1:]
-    site.addsitedir(packages)
+    if packages:
+        site.addsitedir(packages)
     import torch
 
     torch.set_num_threads(4)
     device = selection[1] if selection else "cuda"
     if device == "cuda" and not torch.cuda.is_available():
         raise RuntimeError("CUDA is unavailable")
-    if selection:
+    silencio = selection[:1] == ["silencio2"]
+    if silencio:
         rate, generate = load_silencio(config, preset, float(temperature), device)
     else:
-        rate, generate = load_pocket(config, preset, float(temperature))
+        rate, generate = load_pocket(config, preset, float(temperature), device)
     for _ in generate("Ready.", Event()):
         pass
     if device == "cuda":
@@ -101,7 +103,7 @@ def main():
         if stop.is_set():
             packets(output, b"C")
         else:
-            packets(output, b"A", pcm or (bytes(rate // 50 * 4) if selection else b""))
+            packets(output, b"A", pcm or (bytes(rate // 50 * 4) if silencio else b""))
 
 
 if __name__ == "__main__":

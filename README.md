@@ -7,6 +7,9 @@ for operation and monitoring. The voice host and Codex session service run
 independently of Monitor. Approved Tailnet workers can run speech recognition,
 synthesis, JevOS scoring, and local text completion.
 
+The [Armada guide](docs/armada.md) covers the native ARM64 host and touchscreen
+workspace for the Retroid Pocket 6.
+
 ## Start on Windows
 
 1. Run `.\scripts\setup-monitor.ps1` once. To run the voice host, install the speech

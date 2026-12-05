@@ -1,6 +1,8 @@
-"""Invoke the installed Windows Pocket TTS encoder with a private reference."""
+"""Invoke the installed Pocket TTS encoder with a private reference."""
 
 import subprocess
+import os
+import sys
 from tempfile import TemporaryFile
 import time
 
@@ -13,18 +15,24 @@ class PocketEncoder:
         self.process_started = process_started
 
     def check(self):
-        files = ("voice-clone.exe", "cloning.yaml", "cloning.safetensors", "tokenizer.model")
+        files = (self.executable, "cloning.yaml", "cloning.safetensors", "tokenizer.model")
         if not all((self.directory / name).is_file() for name in files):
-            raise VoiceError("Restore voice-clone.exe and the Pocket TTS 18M cloning files in the speech bundle.")
+            raise VoiceError("Restore the Pocket TTS encoder and 18M cloning files in the speech bundle.")
+
+    @property
+    def executable(self):
+        return "pocket-tts" if sys.platform == "linux" else "voice-clone.exe"
 
     def export(self, reference, profile, stop):
         if stop.is_set():
             return False
+        options = ["--config", "cloning.yaml"] if sys.platform == "linux" else []
+        flags = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}
         try:
             with TemporaryFile() as errors, subprocess.Popen(
-                [str(self.directory / "voice-clone.exe"), "export-voice", str(reference), str(profile)],
+                [str(self.directory / self.executable), "export-voice", *options, str(reference), str(profile)],
                 cwd=self.directory, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                stderr=errors, creationflags=subprocess.CREATE_NO_WINDOW,
+                stderr=errors, **flags,
             ) as child:
                 try:
                     if self.process_started is not None:
@@ -41,7 +49,7 @@ class PocketEncoder:
                             return True
                         errors.seek(0)
                         if code in (0xC0000017, 0xC000012D) or b"memory allocation" in errors.read(16384):
-                            raise VoiceError("Windows ran out of memory while cloning. Reduce the reference duration.")
+                            raise VoiceError("The host ran out of memory while cloning. Reduce the reference duration.")
                         raise VoiceError("Pocket TTS could not encode the reference. Check the cloning files and disk space.")
                     return False
                 finally:
@@ -49,4 +57,4 @@ class PocketEncoder:
                         child.kill()
                         child.wait()
         except OSError:
-            raise VoiceError("Could not run voice-clone.exe from the speech bundle.") from None
+            raise VoiceError("Could not run the Pocket TTS encoder from the speech bundle.") from None

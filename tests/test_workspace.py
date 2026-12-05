@@ -112,6 +112,52 @@ class WorkspaceTests(unittest.TestCase):
                 QTest.qWait(10)
             return future.result(timeout=.1)
 
+    @unittest.skipIf(WorkspaceWindow is None, "Install the Monitor runtime to check the embedded window")
+    def test_handheld_workspace_uses_separate_layout_zoom_and_touch_keyboard(self):
+        if not self.app.arguments():
+            self.skipTest("Run this module separately to initialize WebEngine with a program name")
+        server = self.enterContext(WorkspaceServer(self.root, handheld=True))
+        thread = Thread(target=server.serve_forever, kwargs={"poll_interval": .025}, daemon=True)
+        thread.start()
+        self.addCleanup(server.shutdown)
+        self.assertNotEqual(server.layouts.path, self.server.layouts.path)
+        self.assertNotEqual(server.preferences.path, self.server.preferences.path)
+        window = WorkspaceWindow(server.origin, server.token, self.app, handheld=True)
+        self.addCleanup(sip.delete, window)
+        server.zoom_changed = window.handheld_zoom_changed.emit
+        window.resize(854, 480)
+        window.show()
+        window.load_workspace()
+
+        def javascript(source):
+            return run_javascript(window.web_view.page(), source)
+
+        def wait_for(source):
+            deadline = monotonic() + 10
+            while not javascript(source):
+                self.assertLess(monotonic(), deadline, source)
+                QTest.qWait(20)
+
+        wait_for("document.getElementById('handheld-panel')?.hidden === false")
+        self.assertEqual(javascript("document.body.classList.contains('handheld')"), True)
+        javascript("""const zoom = document.getElementById('handheld-zoom');
+                       zoom.value = '125'; zoom.dispatchEvent(new Event('change'));""")
+        wait_for("!document.getElementById('handheld-zoom').disabled")
+        deadline = monotonic() + 3
+        while window.web_view.zoomFactor() != 1.25:
+            self.assertLess(monotonic(), deadline)
+            QTest.qWait(20)
+        self.assertAlmostEqual(window.web_view.zoomFactor(), 1.25)
+        self.assertEqual(server.preferences.read()["handheldZoom"], 125)
+        self.assertNotIn("handheldZoom", self.server.preferences.read())
+        result = javascript("""(() => {
+          const input = document.createElement('textarea'); document.querySelector('.workspace-body').append(input);
+          input.focus(); input.dispatchEvent(new PointerEvent('pointerup', {bubbles: true, pointerType: 'touch'}));
+          document.querySelector('#touch-keyboard .keyboard-row button').click();
+          return input.value;
+        })()""")
+        self.assertEqual(result, "q")
+
     def fixture_image(self, name):
         image = QImage(24, 16, QImage.Format.Format_RGB32)
         image.fill(Qt.GlobalColor.darkCyan)

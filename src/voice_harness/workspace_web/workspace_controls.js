@@ -8,7 +8,7 @@ function button(text, activate, className = "") {
   return control;
 }
 
-export function workspaceControls(workspace, specs, groups, reset) {
+export function workspaceControls(workspace, specs, groups, reset, { handheld = false } = {}) {
   const byId = id => document.getElementById(id);
   const jump = byId("group-jump");
   const editor = byId("group-editor");
@@ -22,7 +22,13 @@ export function workspaceControls(workspace, specs, groups, reset) {
     const open = (!multiple || params?.session) && groups.windows().find(view => view.type === id &&
       (!multiple || view.params.host === params.host && view.params.session === params.session));
     if (open) open.focus();
-    else openFloatingPanel(workspace, id, { ...(multiple ? {} : { id }), params });
+    else {
+      const options = { ...(multiple ? {} : { id }), params };
+      if (handheld) {
+        const panel = [...workspace.getLayoutRects().values()].find(({ node }) => node.kind === "panel");
+        workspace.open(id, { ...options, placement: panel ? { into: panel.node.id } : "side" });
+      } else openFloatingPanel(workspace, id, options);
+    }
   }
   function refreshGroups() {
     const current = new Map(groups.groups().map(group => [group.id, group.title]));

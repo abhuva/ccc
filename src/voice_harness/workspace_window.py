@@ -84,7 +84,7 @@ class WorkspacePage(QWebEnginePage):
                 try:
                     path = self.codex_directory(QUrlQuery(url).queryItemValue("session"))
                     if not QDesktopServices.openUrl(QUrl.fromLocalFile(path)):
-                        raise VoiceError("Windows could not open the worktree folder.")
+                        raise VoiceError("Could not open the worktree folder.")
                 except (VoiceError, OSError) as exc:
                     self.publish_selection("codex-folder", {"error": str(exc)})
         elif url.path() in ("/native/tasks/choose-repository", "/native/tasks/choose-office-config"):
@@ -116,15 +116,17 @@ class WorkspacePage(QWebEnginePage):
                 data = query.queryItemValue("entry", QUrl.ComponentFormattingOption.FullyDecoded)
                 path = self.explorer.file(json.loads(data))
                 if not QDesktopServices.openUrl(QUrl.fromLocalFile(str(path))):
-                    raise VoiceError("Windows could not open the selected file.")
+                    raise VoiceError("Could not open the selected file.")
         except (VoiceError, ValueError, RecursionError) as exc:
             message = str(exc) if isinstance(exc, VoiceError) else "Choose a file to open."
             self.publish_selection("explorer-action", {"error": message})
 
 
 class WorkspaceWindow(QMainWindow):
+    handheld_zoom_changed = pyqtSignal(int)
+
     def __init__(self, origin, token, app, *, choose_recordings=None, choose_prompt=None, explorer=None,
-                 codex_directory=None):
+                 codex_directory=None, handheld=False):
         super().__init__()
         self.setWindowTitle("Voice Harness Monitor")
         self.resize(1240, 800)
@@ -139,6 +141,9 @@ class WorkspaceWindow(QMainWindow):
         self.url = QUrl(origin)
         self.url.setPath("/")
         self.url.setFragment(token)
+        if handheld:
+            self.url.setQuery("layout=handheld")
+            self.handheld_zoom_changed.connect(self.set_handheld_zoom)
 
         self.stack = QStackedWidget()
         self.stack.addWidget(self.web_view)
@@ -167,6 +172,9 @@ class WorkspaceWindow(QMainWindow):
     def load_workspace(self):
         self.stack.setCurrentIndex(0)
         self.web_view.load(self.url)
+
+    def set_handheld_zoom(self, percent):
+        self.web_view.setZoomFactor(percent / 100)
 
     def loaded(self, success):
         self.stack.setCurrentIndex(0 if success else 1)

@@ -36,6 +36,8 @@ ASSETS = {
     "/workspace.css": ("workspace.css", "text/css"),
     "/workspace_palettes.css": ("workspace_palettes.css", "text/css"),
     "/workspace.js": ("workspace.js", "text/javascript"),
+    "/handheld.js": ("handheld.js", "text/javascript"),
+    "/handheld.css": ("handheld.css", "text/css"),
     "/codex_panel.js": ("codex_panel.js", "text/javascript"),
     "/codex.css": ("codex.css", "text/css"),
     "/codex_manager.js": ("codex_manager.js", "text/javascript"),
@@ -117,7 +119,7 @@ def monitor_exchange(root, command, argument=None):
 
 
 class WorkspaceServer(ThreadingHTTPServer):
-    def __init__(self, root, assets=None):
+    def __init__(self, root, assets=None, *, handheld=False):
         self.explorer = WorkspaceExplorer(root)
         self.tasks = TaskStore(root.resolve() / "var" / "tasks")
         self.documents = WorkspaceDocuments(self.explorer, readonly=self.tasks.documents)
@@ -125,10 +127,12 @@ class WorkspaceServer(ThreadingHTTPServer):
         self.root = root
         self.origin = f"http://127.0.0.1:{self.server_port}"
         self.token = token_urlsafe(32)
-        self.layouts = WorkspaceLayouts(root / "var" / "workspace-layout.json")
+        suffix = "-handheld" if handheld else ""
+        self.layouts = WorkspaceLayouts(root / "var" / f"workspace-layout{suffix}.json")
         self.navigation = WorkspaceNavigation(root / "var" / "monitor-navigation.json")
         self.images = WorkspaceImages(root / "var" / "monitor-images")
-        self.preferences = WorkspacePreferences(root / "var" / "monitor-settings.json", self.layouts.legacy_theme)
+        self.preferences = WorkspacePreferences(root / "var" / f"monitor-settings{suffix}.json", self.layouts.legacy_theme)
+        self.zoom_changed = None
         self.host = WorkspaceHost(root, assets, monitor_exchange)
         self.codex = CodexBridge(root / "var")
         self.supernote = SupernoteImport(root / "var" / "supernote" / "inbox.sqlite3")
@@ -214,8 +218,9 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
     def do_GET(self):
         if not self.local():
             return self.json(403, {"error": "This workspace requires a local connection."})
-        if self.path in ASSETS:
-            path, mime = ASSETS[self.path]
+        asset = ASSETS.get(self.path.partition("?")[0])
+        if asset is not None:
+            path, mime = asset
             return self.send(200, (WEB / path).read_bytes(), mime)
         if self.path.startswith("/api/codex/"):
             if not self.authorized():
@@ -334,7 +339,10 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             if self.path == "/api/workspaces":
                 return self.json(200, self.server.layouts.change(data))
             if self.path == "/api/ui-settings":
-                return self.json(200, self.server.preferences.change(data))
+                saved = self.server.preferences.change(data)
+                if self.server.zoom_changed is not None and "handheldZoom" in data:
+                    self.server.zoom_changed(saved["handheldZoom"])
+                return self.json(200, saved)
             if self.path == "/api/navigation":
                 return self.json(200, self.server.navigation.save(data))
             if self.path == "/api/workspace-images":
@@ -423,7 +431,8 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
 def main():
     parser = argparse.ArgumentParser(description="Open the Voice Harness Monitor workspace.")
     parser.add_argument("--root", type=Path, default=Path.cwd(), help="Directory used by the running harness")
-    parser.add_argument("--assets", type=Path, help="Windows speech bundle for a host started from Monitor")
+    parser.add_argument("--assets", type=Path, help="Speech bundle for a host started from Monitor")
+    parser.add_argument("--handheld", action="store_true", help="Open a compact touchscreen workspace")
     parser.add_argument("--software-rendering", action="store_true", help="Render Monitor without Chromium GPU acceleration")
     args = parser.parse_args()
     from PyQt6 import sip
@@ -434,7 +443,7 @@ def main():
     except ImportError:
         app = QApplication([sys.argv[0]])
         QMessageBox.critical(None, "Voice Harness Monitor",
-                             "The Monitor window requires Qt WebEngine. Run scripts/setup-monitor.ps1.")
+                             "The Monitor window requires the monitor extra with Qt WebEngine.")
         return 1
 
     qt_args = [sys.argv[0]]
@@ -442,20 +451,31 @@ def main():
         qt_args.extend(["--webEngineArgs", "--disable-gpu"])
     app = QApplication(qt_args)
     app.setApplicationDisplayName("Voice Harness Monitor")
-    with WorkspaceServer(args.root.resolve(), args.assets.resolve() if args.assets else None) as server:
+    with WorkspaceServer(args.root.resolve(), args.assets.resolve() if args.assets else None,
+                         handheld=args.handheld) as server:
         window = WorkspaceWindow(server.origin, server.token, app, choose_recordings=server.select_recordings,
                                  choose_prompt=server.select_prompt_file, explorer=server.explorer,
-                                 codex_directory=server.codex.local_worktree_root)
+                                 codex_directory=server.codex.local_worktree_root, handheld=args.handheld)
+        if args.handheld:
+            try:
+                window.set_handheld_zoom(server.preferences.read().get("handheldZoom", 100))
+            except VoiceError:
+                pass  # The workspace displays the preference error and remains usable.
+            server.zoom_changed = window.handheld_zoom_changed.emit
         listener = Thread(target=server.serve_forever, kwargs={"poll_interval": .05}, daemon=True)
         listener.start()
         try:
-            window.show()
+            if args.handheld:
+                window.showMaximized()
+            else:
+                window.show()
             window.load_workspace()
             return app.exec()
         finally:
-            sip.delete(window)
+            server.zoom_changed = None
             server.shutdown()
             listener.join()
+            sip.delete(window)
             server.host.close()
 
 

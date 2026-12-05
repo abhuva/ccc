@@ -19,6 +19,7 @@ Office Pi review handles selected committed files through its own job contract.
 ## Get started
 
 - [Install and make a call](operations.md#windows-bundle) with the Windows speech bundle.
+- [Run natively on Armada](armada.md) on the Retroid Pocket 6.
 - [Find the workspace panels and their controls](operations.md#desktop-window).
 - [Browse folders and files in Monitor](operations.md#file-explorer).
 - [Capture ideas and manage tasks in Monitor](operations.md#task-planning).

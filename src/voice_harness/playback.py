@@ -1,5 +1,6 @@
 """Play a PCM stream, own the output device and apply live tuning."""
 
+from .audio_driver import load_audio_driver
 from .contracts import VoiceError
 from .output_audio import OutputAudio, output_levels
 from .render_device import ReferencedOutput
@@ -14,7 +15,7 @@ class AudioPlayback:
         self.device_factory = device_factory
 
     def play(self, next_pcm, stop, stage, *, played=None, first_audio=None):
-        import sounddevice as sd
+        sd = load_audio_driver()
 
         device = None
         started = False

@@ -10,6 +10,7 @@ dev_addr = "127.0.0.1:8767"
 nav = [
     { "Overview" = "README.md" },
     { "Setup and operation" = "operations.md" },
+    { "Armada handheld setup" = "armada.md" },
     { "Harness" = [
         "harness/README.md",
         { "Architecture diagrams" = "harness/diagrams.md" },
@@ -67,6 +68,7 @@ nav = [
         { "058 · Workspace presentation" = "adr/058-workspace-presentation.md" },
         { "059 · Workspace desktop stage" = "adr/059-workspace-desktop-stage.md" },
         { "060 · Shared hands-free turns" = "adr/060-shared-hands-free-turns.md" },
+        { "061 · Native Armada host" = "adr/061-native-armada-host.md" },
     ] },
 ]
 

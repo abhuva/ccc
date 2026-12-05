@@ -1,13 +1,15 @@
-"""Start the Windows Codex service on demand for Monitor."""
+"""Start the local Codex service on demand for Monitor."""
 
 from concurrent.futures import Future
 import os
 from pathlib import Path
 import subprocess
+import sys
 from threading import Lock
 from time import monotonic, sleep
 
 from .contracts import VoiceError
+from .linux_process import LinuxJob
 from .windows_process import WindowsJob
 
 
@@ -68,19 +70,23 @@ class CodexStartup:
                     job.close()
 
     def launch(self):
-        script = Path(__file__).resolve().parents[2] / "scripts" / "start-codex.ps1"
-        if os.name != "nt" or not script.is_file():
-            raise VoiceError("Automatic Codex startup requires the Windows checkout.")
-        powershell = Path(os.environ.get("SystemRoot", "C:/Windows")) / "System32/WindowsPowerShell/v1.0/powershell.exe"
-        args = [str(powershell), "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
-                "-File", str(script), "-Root", str(self.root)]
-        job = WindowsJob()
+        args, job = self.launcher()
         try:
             directory = self.root / "var"
-            directory.mkdir(exist_ok=True)
+            directory.mkdir(parents=True, exist_ok=True)
             with (directory / STARTUP_LOG).open("wb") as output:
                 process = job.launch(args, cwd=self.root, stdin=subprocess.DEVNULL, stdout=output, stderr=output)
         except OSError as exc:
             job.close()
-            raise VoiceError("Monitor could not launch scripts/start-codex.ps1.") from exc
+            raise VoiceError("Monitor could not launch the local Codex service.") from exc
         return job, process
+
+    def launcher(self):
+        if sys.platform == "linux":
+            return [sys.executable, "-m", "voice_harness.codex_service", "--root", str(self.root)], LinuxJob()
+        script = Path(__file__).resolve().parents[2] / "scripts" / "start-codex.ps1"
+        if os.name != "nt" or not script.is_file():
+            raise VoiceError("Automatic Codex startup requires the Windows checkout.")
+        powershell = Path(os.environ.get("SystemRoot", "C:/Windows")) / "System32/WindowsPowerShell/v1.0/powershell.exe"
+        return [str(powershell), "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+                "-File", str(script), "-Root", str(self.root)], WindowsJob()

@@ -1,12 +1,14 @@
-"""Start the Windows headless host and request graceful shutdown over Monitor IPC."""
+"""Start the local headless host and request graceful shutdown over Monitor IPC."""
 
 import os
 from pathlib import Path
 import subprocess
+import sys
 from threading import Lock
 from time import monotonic
 
 from .contracts import VoiceError
+from .linux_process import LinuxJob
 from .windows_process import WindowsJob
 
 
@@ -87,18 +89,7 @@ class WorkspaceHost:
             state = self._status()
             if state["state"] not in ("stopped", "failed"):
                 return state
-            script = Path(__file__).resolve().parents[2] / "scripts" / "start.ps1"
-            if os.name != "nt" or not script.is_file():
-                raise VoiceError("Headless startup from Monitor requires the Windows checkout.")
-            assets = self.assets or self.root / "var"
-            if self.assets is None and not (assets / "voice/runtime/python.exe").is_file():
-                assets = self.root.parent / "kindroid/var"
-            if not (assets / "voice/runtime/python.exe").is_file():
-                raise VoiceError("Restore the Windows speech bundle or launch Monitor with -Assets.")
-            powershell = Path(os.environ.get("SystemRoot", "C:/Windows")) / "System32/WindowsPowerShell/v1.0/powershell.exe"
-            args = [str(powershell), "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", str(script),
-                    "-Root", str(self.root), "-Headless", "-Assets", str(assets)]
-            job = WindowsJob()
+            args, job = self.launcher()
             try:
                 self.process = job.launch(args, cwd=self.root, stdin=subprocess.DEVNULL,
                                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -110,6 +101,23 @@ class WorkspaceHost:
             self.stopping = False
             self.failure = ""
             return {"state": "starting", "mode": "headless", "message": "Starting the headless harness."}
+
+    def launcher(self):
+        assets = self.assets or self.root / "var"
+        if sys.platform == "linux":
+            self.root.mkdir(parents=True, exist_ok=True)
+            return [sys.executable, "-m", "voice_harness", "--headless", "--root", str(self.root),
+                    "--assets", str(assets)], LinuxJob()
+        script = Path(__file__).resolve().parents[2] / "scripts" / "start.ps1"
+        if os.name != "nt" or not script.is_file():
+            raise VoiceError("Headless startup from Monitor requires a supported platform.")
+        if self.assets is None and not (assets / "voice/runtime/python.exe").is_file():
+            assets = self.root.parent / "kindroid/var"
+        if not (assets / "voice/runtime/python.exe").is_file():
+            raise VoiceError("Restore the Windows speech bundle or launch Monitor with -Assets.")
+        powershell = Path(os.environ.get("SystemRoot", "C:/Windows")) / "System32/WindowsPowerShell/v1.0/powershell.exe"
+        return [str(powershell), "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", str(script),
+                "-Root", str(self.root), "-Headless", "-Assets", str(assets)], WindowsJob()
 
     def stop(self):
         with self.lock:

@@ -1,4 +1,4 @@
-"""Windows output with a short render queue, timestamps and a cancellation fade."""
+"""Local output with a short render queue, timestamps and a cancellation fade."""
 
 from queue import Empty, Full, Queue
 from threading import Event
@@ -6,12 +6,13 @@ import time
 
 import numpy as np
 
+from .audio_driver import load_audio_driver
 from .contracts import VoiceError
 
 
 class ReferencedOutput:
     def __init__(self, rate, reference, stop, *, first_audio=None):
-        import sounddevice as sd
+        sd = load_audio_driver()
 
         self._sd = sd
         self._rate = rate
@@ -65,7 +66,7 @@ class ReferencedOutput:
             part = block[offset:offset + self._size].ljust(self._size, b"\0")
             while not self._stop.is_set():
                 if self._finished.is_set():
-                    raise VoiceError("The Windows output stream ended early.")
+                    raise VoiceError("The output stream ended early.")
                 try:
                     self._frames.put(part, timeout=0.02)
                     break
@@ -75,7 +76,7 @@ class ReferencedOutput:
     def stop(self):
         self._end.set()
         if not self._finished.wait(2):
-            raise VoiceError("The Windows output stream did not finish.")
+            raise VoiceError("The output stream did not finish.")
 
     def abort(self):
         if not self._stop.is_set() or not self._finished.wait(0.5):

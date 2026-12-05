@@ -5,9 +5,12 @@ from concurrent.futures import Future
 from hmac import compare_digest
 from ipaddress import ip_address
 import json
+import os
 from pathlib import Path
 from queue import Empty
+import socket
 from sqlite3 import Error as StateError
+import stat
 import struct
 from threading import Lock, Thread
 
@@ -52,14 +55,28 @@ def client_address(request):
         return None
 
 
-def authenticated_login(request, origin, verify_proxy=tailscale_proxy):
-    if request.remote != "127.0.0.1":
+def root_unix_peer(transport):
+    peer = transport.get_extra_info("socket") if transport is not None else None
+    if peer is None or peer.family != socket.AF_UNIX or not hasattr(socket, "SO_PEERCRED"):
+        return False
+    try:
+        pid, uid, _gid = struct.unpack("3i", peer.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))
+    except (OSError, struct.error):
+        return False
+    return pid > 0 and uid == 0
+
+
+def authenticated_login(request, origin, verify_proxy=tailscale_proxy, *, unix_proxy=False):
+    if not unix_proxy and request.remote != "127.0.0.1":
         raise web.HTTPForbidden()
     logins = request.headers.getall("Tailscale-User-Login", [])
     if origin.startswith("https://"):
         transport = request.transport
-        if (len(logins) != 1 or not logins[0].strip() or transport is None or
-                not verify_proxy(transport.get_extra_info("peername"), transport.get_extra_info("sockname"))):
+        if len(logins) != 1 or not logins[0].strip() or transport is None:
+            raise web.HTTPForbidden()
+        trusted = (root_unix_peer(transport) if unix_proxy else
+                   verify_proxy(transport.get_extra_info("peername"), transport.get_extra_info("sockname")))
+        if not trusted:
             raise web.HTTPForbidden()
         return logins[0].strip()
     if logins or any(name in request.headers for name in ("Forwarded", "X-Forwarded-For")):
@@ -69,9 +86,10 @@ def authenticated_login(request, origin, verify_proxy=tailscale_proxy):
 
 class PhoneGateway:
     def __init__(self, origin, ice_address, start_call, stop_call, *, sessions=None, application=None,
-                 verify_proxy=tailscale_proxy):
+                 verify_proxy=tailscale_proxy, unix_proxy=False):
         self.origin = origin
         self.verify_proxy = verify_proxy
+        self.unix_proxy = unix_proxy
         self.ice_address = ice_address
         self.start_call, self.stop_call = start_call, stop_call
         self.sessions = sessions
@@ -118,7 +136,7 @@ class PhoneGateway:
         await asyncio.gather(*(socket.close(code=1001) for socket in tuple(self.sockets)))
 
     async def replay(self, request):
-        login = authenticated_login(request, self.origin, self.verify_proxy)
+        login = self.login(request)
         audio = self.active
         auth = request.headers.get("Authorization", "").encode("utf-8")
         if (audio is None or login != self.active_login or audio.closed.is_set() or audio.finished.is_set()
@@ -134,7 +152,10 @@ class PhoneGateway:
     def authorize(self, request):
         if request.headers.get("Origin") != self.origin:
             raise web.HTTPForbidden()
-        return authenticated_login(request, self.origin, self.verify_proxy)
+        return self.login(request)
+
+    def login(self, request):
+        return authenticated_login(request, self.origin, self.verify_proxy, unix_proxy=self.unix_proxy)
 
     async def handle(self, request):
         login = self.authorize(request)
@@ -303,10 +324,12 @@ class PhoneGateway:
 
 
 class PhoneServer:
-    def __init__(self, port, origin, ice_address, start_call, stop_call, *, sessions=None, application=None):
+    def __init__(self, port, origin, ice_address, start_call, stop_call, *, sessions=None, application=None,
+                 unix_path=None):
         self.gateway = PhoneGateway(origin, ice_address, start_call, stop_call, sessions=sessions,
-                                    application=application)
+                                    application=application, unix_proxy=unix_path is not None)
         self.port = port
+        self.unix_path = unix_path
         self.ready = Future()
         self.thread = Thread(target=self._run, name="phone-server", daemon=True)
 
@@ -329,12 +352,34 @@ class PhoneServer:
         self.stopped = asyncio.Event()
         runner = web.AppRunner(self.gateway.app(), access_log=None, shutdown_timeout=2)
         await runner.setup()
+        bound = False
         try:
-            await web.TCPSite(runner, "127.0.0.1", self.port).start()
+            if self.unix_path is None:
+                await web.TCPSite(runner, "127.0.0.1", self.port).start()
+            else:
+                self.prepare_socket()
+                await web.UnixSite(runner, str(self.unix_path)).start()
+                bound = True
+                self.unix_path.chmod(0o600)
             self.ready.set_result(None)
             await self.stopped.wait()
         finally:
             await runner.cleanup()
+            if bound:
+                self.unix_path.unlink(missing_ok=True)
+
+    def prepare_socket(self):
+        parent = self.unix_path.parent
+        parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        directory = parent.lstat()
+        if not stat.S_ISDIR(directory.st_mode) or directory.st_uid != os.getuid() or directory.st_mode & 0o077:
+            raise VoiceError("Use a private, user-owned directory for the phone proxy socket.")
+        try:
+            existing = self.unix_path.lstat()
+        except FileNotFoundError:
+            return
+        if not stat.S_ISSOCK(existing.st_mode) or existing.st_uid != os.getuid():
+            raise VoiceError("The phone proxy socket path is already in use.")
 
     def close(self):
         if self.ready.done() and self.ready.exception() is None and self.thread.is_alive():

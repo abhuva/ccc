@@ -7,7 +7,7 @@ import os
 from pathlib import Path
 from secrets import token_urlsafe
 import sqlite3
-from stat import IO_REPARSE_TAG_MOUNT_POINT
+import stat
 from threading import Condition, Event, Thread
 from time import time
 from uuid import uuid4
@@ -47,7 +47,8 @@ def scan_directory(path, *, probe, cancelled):
             if entry.is_symlink():
                 continue
             if entry.is_dir(follow_symlinks=False):
-                if getattr(entry.stat(follow_symlinks=False), "st_reparse_tag", 0) != IO_REPARSE_TAG_MOUNT_POINT:
+                reparse = getattr(entry.stat(follow_symlinks=False), "st_reparse_tag", 0) if os.name == "nt" else 0
+                if os.name != "nt" or reparse != stat.IO_REPARSE_TAG_MOUNT_POINT:
                     if probe:
                         has_children = True
                     else:
