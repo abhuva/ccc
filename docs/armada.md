@@ -97,6 +97,20 @@ gateway when KDE starts. Open the device's private Tailscale HTTPS name from
 a phone or computer on the same Tailnet. For voice, the phone browser can
 supply microphone input after the user grants access.
 
+## Tailnet hardware telemetry
+
+The Retroid and the Windows laptop can read each other's hardware telemetry
+in **Nodes**. The Retroid also reads the Office PC and Hannah-Pi. These
+connections use authenticated workers on TCP 18772, bound to each device's
+Tailnet address. Each worker uses a dedicated empty model bundle, so its
+status advertises no model offers. The phone appears through Tailnet presence
+and can become a call endpoint when connected.
+
+The Retroid runs `voice-harness-telemetry.service`. Hannah-Pi runs
+`voice-harness-retroid-telemetry.service`. The two Windows PCs use the
+**Voice Harness Retroid telemetry** task. Worker keys and peer registrations
+live in the machines' private local state. [Worker enrollment](operations.md#enroll-a-worker-on-the-tailnet)
+
 ## Retroid verification
 
 On Armada 20261109.dfed5d6, Monitor ran in KDE Wayland at 100%, 125%, and
