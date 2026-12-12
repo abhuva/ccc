@@ -670,6 +670,26 @@ th { color: var(--muted); white-space: nowrap; }
   border-color: var(--brand-line);
   border-radius: 12px 12px 3px 12px;
 }
+.session-tool {
+  margin-inline-start: .55rem;
+  padding: .07rem .48rem;
+  border: 1px solid var(--brand-line);
+  border-radius: 999px;
+  color: var(--mint);
+  background: var(--brand-surface);
+  font: 600 .75rem/1.35 ui-monospace, Consolas, monospace;
+  vertical-align: middle;
+}
+.session-tool:is(:hover, :focus-visible) { border-color: var(--mint); }
+.workspace-popover.session-tool-preview {
+  max-width: min(32rem, calc(100vw - 12px));
+  max-height: min(26rem, 55vh);
+  padding: .75rem .9rem;
+  font: .82rem/1.5 ui-monospace, Consolas, monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
 .message-markdown { margin-top: .24rem; white-space: pre-wrap; overflow-wrap: anywhere; }
 .message-markdown > * + * { margin-top: .55rem; }
 .message-markdown :is(h1, h2, h3, h4, h5, h6) { margin-bottom: 0; line-height: 1.3; }

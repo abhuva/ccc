@@ -12,7 +12,7 @@ def session_page(app, ident=None, before=None):
     limit = 50
     while True:
         rows, previous, reply_id, has_reply = app.sessions.transcript_page(current.id, limit=limit, before=before)
-        if sum(json_text_size(row.body) for row in rows) <= 1024 * 1024 or limit == 1:
+        if sum(json_text_size(row.body) + json_text_size(row.tool_call) for row in rows) <= 1024 * 1024 or limit == 1:
             break
         limit = max(1, limit // 2)
     messages = [asdict(row) for row in rows]

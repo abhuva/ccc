@@ -327,6 +327,7 @@ class WorkspaceTests(unittest.TestCase):
             if command == "session_refresh_history":
                 self.monitor.commands.append((command, argument))
                 session["page"]["messages"] = [{"id": "kindroid-history-1", "body": "**Fixture** <img src=x>",
+                                                 "tool_call": '{"program":"fixture","input":{"title":"<img src=x>"}}',
                                                  "speaker": "Hannah", "origin": "Kindroid text"}]
                 session["operation"] = {"stage": "Kindroid history refreshed · 1 new message."}
                 return None
@@ -357,6 +358,21 @@ class WorkspaceTests(unittest.TestCase):
         javascript(f"{refresh}.click()")
         wait_for("document.querySelector('.sessions-view .message-markdown')?.textContent === '**Fixture** <img src=x>'")
         self.assertFalse(javascript("Boolean(document.querySelector('.sessions-view .message-markdown :is(strong, img)'))"))
+        pill = "document.querySelector('.sessions-view .session-tool')"
+        preview = "document.querySelector('.sessions-view .session-tool-preview')"
+        wait_for(f"{pill}?.textContent === 'tool-call'")
+        self.assertFalse(javascript(f"{preview}.matches(':popover-open')"))
+        javascript(f"{pill}.dispatchEvent(new PointerEvent('pointerenter', {{pointerType:'mouse'}}))")
+        wait_for(f"{preview}.matches(':popover-open')")
+        self.assertTrue(javascript(f"""(() => {{
+            const rect = {preview}.getBoundingClientRect();
+            return rect.width > 0 && rect.height > 0 && rect.left >= 0 && rect.right <= innerWidth
+                && rect.top >= 0 && rect.bottom <= innerHeight;
+        }})()"""))
+        self.assertEqual(javascript(f"{preview}.textContent"), session["page"]["messages"][0]["tool_call"])
+        self.assertFalse(javascript(f"Boolean({preview}.querySelector('img'))"))
+        javascript(f"{pill}.dispatchEvent(new PointerEvent('pointerleave'))")
+        wait_for(f"!{preview}.matches(':popover-open')")
         self.assertIn(("session_refresh_history", ident), self.monitor.commands)
         session["provider"] = "local"
         wait_for(f"{refresh}?.hidden === true")

@@ -3,10 +3,10 @@ name: Harness contracts
 on:
   push:
     branches: [main]
-    paths: [".github/workflows/contracts.yml", "src/**", "tests/**", "pyproject.toml", "uv.lock"]
+    paths: [".github/workflows/contracts.yml", "src/**", "tests/**", "integrations/kindroid/**", "pyproject.toml", "uv.lock"]
   pull_request:
     branches: [main]
-    paths: [".github/workflows/contracts.yml", "src/**", "tests/**", "pyproject.toml", "uv.lock"]
+    paths: [".github/workflows/contracts.yml", "src/**", "tests/**", "integrations/kindroid/**", "pyproject.toml", "uv.lock"]
   workflow_dispatch:
 
 permissions:
@@ -40,6 +40,10 @@ jobs:
         run: uv run --locked python -m unittest discover -s tests -p test_hannah_tasks.py -v
       - name: Verify Hannah Alarms and its scoped bridge
         run: uv run --locked python -m unittest discover -s tests -p test_hannah_alarms.py -v
+      - name: Verify local Hannah intents and chat filtering
+        run: uv run --locked python -m unittest discover -s tests -p test_hannah_tools.py -v
+      - name: Verify context reports and signed receiver
+        run: uv run --locked python -m unittest discover -s tests -p test_hannah_reports.py -v
       - name: Verify application commands without a desktop
         run: uv run --locked python -m unittest discover -s tests -p test_application.py -v
       - name: Verify worker placement and private job transport

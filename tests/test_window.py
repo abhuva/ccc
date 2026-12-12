@@ -12,7 +12,7 @@ from uuid import uuid4
 
 from PyQt6.QtCore import QPoint, QRect, Qt
 from PyQt6.QtTest import QTest
-from PyQt6.QtWidgets import QApplication
+from PyQt6.QtWidgets import QApplication, QToolButton
 
 from voice_harness.application import Application
 from voice_harness.contracts import Message, VoiceError
@@ -293,6 +293,21 @@ class WindowTests(unittest.TestCase):
         QTest.keyClick(controls.toggle, Qt.Key.Key_Space)
         self.assertEqual(controls.speed.value(), 110)
         self.assertTrue(controls.mute.isChecked())
+
+    def test_tool_call_label_is_inspectable_but_outside_the_reply(self):
+        view = self.window.chat_view
+        details = '{"program": "hannah-tasks.add_task", "input": {"title": "<b>fixture</b>"}}'
+        view.put("call", "Hannah", "API", "Hello", tool_call=details)
+        row, _, body = view.entries["call"]
+        pill = row.findChild(QToolButton, "toolCall")
+        self.assertEqual((pill.text(), pill.toolTip(), body.text()), ("tool-call", details, "Hello"))
+        view.put("only", "Hannah", "API", "", "Received", details)
+        row, heading, body = view.entries["only"]
+        self.assertTrue(body.isHidden())
+        self.assertIn("Received", heading.text())
+        self.assertEqual(row.findChild(QToolButton, "toolCall").toolTip(), details)
+        view.put("receipt", "System", "Voice Harness", "Saved task")
+        self.assertTrue(view.entries["receipt"][0].findChild(QToolButton, "toolCall").isHidden())
 
     def test_immediate_progress_navigation_stop_and_terminal_state(self):
         working = Event()

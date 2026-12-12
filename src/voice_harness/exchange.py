@@ -46,6 +46,7 @@ def receive_exchange(provider, speaker, request, sent, state, stop, stage, publi
     reply_speaker = getattr(provider, "speaker", "Hannah")
     durable = getattr(provider, "delivery_claim", True)
     status = "failed"
+    details = ""
     refs = request.context
 
     def interrupted():
@@ -66,15 +67,24 @@ def receive_exchange(provider, speaker, request, sent, state, stop, stage, publi
             completed(message)
 
     def reply_update(body, value):
-        publish(Message(answer_id, reply_speaker, body, value))
+        publish(Message(answer_id, reply_speaker, body, value, tool_call=details))
 
-    def reply_complete(body):
-        nonlocal status
-        message = Message(answer_id, reply_speaker, body)
+    def reply_complete(body, intent):
+        nonlocal status, details
+        details = intent.details if intent else ""
+        message = Message(answer_id, reply_speaker, body, tool_call=details) if body or details else None
         if session:
             session.settle(sent.id, "complete", message)
         status = "complete"
-        completed(message)
+        if details:
+            publish(message)
+        if body:
+            completed(replace(message, tool_call=""))
+
+    def handle_intent(intent, cancel):
+        notice = session.run_tool(sent.id, provider.destination_ref, intent, cancel, stage)
+        if notice:
+            publish(notice)
 
     @contextmanager
     def connect(cancel):
@@ -99,6 +109,7 @@ def receive_exchange(provider, speaker, request, sent, state, stop, stage, publi
         with record_reply(answer_id):
             receive_reply(speaker, None, stop, stage, reply_update,
                           interrupt=interrupt, delivery=delivery, complete_text=reply_complete,
+                          on_intent=handle_intent if session and getattr(provider, "tools", False) else None,
                           timing=sent.timing, telemetry=telemetry, reply_label=reply_label,
                           interrupt_before_confirmation=not durable, connect=connect,
                           playback_job=(lambda cancel: work.playback(sent.id, cancel)) if work else

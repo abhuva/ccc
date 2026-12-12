@@ -1,8 +1,9 @@
 from PyQt6.QtCore import Qt
-from PyQt6.QtWidgets import QFrame, QHBoxLayout, QLabel, QScrollArea, QVBoxLayout, QWidget
+from PyQt6.QtWidgets import QDialog, QFrame, QHBoxLayout, QLabel, QPlainTextEdit, QScrollArea, QToolButton, QVBoxLayout, QWidget
 
 
 BADGES = {
+    "Voice Harness": ("#e2e6eb", "#374151", "Local system status"),
     "TK": ("#ffe6a1", "#513800", "Text in Kindroid"),
     "VK": ("#e7d7ff", "#492476", "Voice call in Kindroid"),
     "API": ("#ccebdc", "#164a33", "Text through the API"),
@@ -36,7 +37,17 @@ class ChatView(QScrollArea):
         self.entries.clear()
         self.follow = True
 
-    def put(self, ident, speaker, origin, text, status=""):
+    def show_tool(self):
+        dialog = QDialog(self)
+        dialog.setWindowTitle("Tool call")
+        viewer = QPlainTextEdit(self.sender().toolTip())
+        viewer.setReadOnly(True)
+        QVBoxLayout(dialog).addWidget(viewer)
+        dialog.resize(460, 300)
+        dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        dialog.show()
+
+    def put(self, ident, speaker, origin, text, status="", tool_call=""):
         if ident not in self.entries:
             if len(self.entries) >= 500:
                 oldest = next(iter(self.entries))
@@ -54,7 +65,7 @@ class ChatView(QScrollArea):
             stack = QVBoxLayout(card)
             header = QHBoxLayout()
             stack.addLayout(header)
-            color, ink, description = BADGES[origin]
+            color, ink, description = BADGES.get(origin, BADGES["?"])
             badge = QLabel(origin)
             badge.setToolTip(description)
             badge.setAccessibleName(description)
@@ -63,6 +74,12 @@ class ChatView(QScrollArea):
             heading = QLabel()
             heading.setTextFormat(Qt.TextFormat.PlainText)
             header.addWidget(heading)
+            pill = QToolButton()
+            pill.setObjectName("toolCall")
+            pill.setText("tool-call")
+            pill.setStyleSheet("color: #24574e; background: #d7eee9; padding: 2px 8px; border-radius: 9px")
+            pill.clicked.connect(self.show_tool)
+            header.addWidget(pill)
             header.addStretch()
             body = QLabel()
             body.setTextFormat(Qt.TextFormat.PlainText)
@@ -76,6 +93,11 @@ class ChatView(QScrollArea):
                 layout.addStretch(1)
             self.rows.addWidget(row)
             self.entries[ident] = row, heading, body
-        _, heading, body = self.entries[ident]
+        row, heading, body = self.entries[ident]
+        pill = row.findChild(QToolButton, "toolCall")
+        pill.setVisible(bool(tool_call))
+        pill.setToolTip(tool_call)
+        pill.setAccessibleDescription(tool_call)
         heading.setText(f"{speaker} · {status}" if status else speaker)
         body.setText(text)
+        body.setVisible(bool(text))

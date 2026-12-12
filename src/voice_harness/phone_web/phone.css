@@ -55,6 +55,16 @@ li small { color: #a7c1c9; }
 #conversation { display: block; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
 .in-call #conversation { flex: 1; }
 #chat { margin: .15rem 0; }
+.phone-tool summary {
+  display: inline-block;
+  cursor: pointer;
+  padding: .15rem .6rem;
+  border: 1px solid #47726f;
+  border-radius: 99px;
+  color: #a8e2d5;
+  font: .8rem/1.5 monospace;
+}
+.phone-tool pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 .message-body[role=button] { cursor: pointer; border-radius: .2rem; }
 .message-body:focus-visible, #conversation:focus-visible { outline: 2px solid #edca7d; outline-offset: -2px; }
 .replay-action { margin-top: .35rem; width: auto; min-height: 2.5rem; font-size: .85rem; }

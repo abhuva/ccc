@@ -10,6 +10,7 @@ from .completion import CompletionRequest
 from .completion_work import CompletionOperation
 from .contracts import DeliveryConfirmed, Message, ReplyCompleted, ReplyFailed, ReplyText, TurnRequest, VoiceError
 from .exchange import Exchange, receive_exchange
+from .hannah_tools import run_tool
 from .llm import ChatClient
 from .provider import KindroidClient
 from .session_profiles import DEFAULT_KINDROID
@@ -43,6 +44,9 @@ class SessionConversation:
     def settle(self, ident, status, reply=None):
         self.store.settle(ident, status, reply)
 
+    def run_tool(self, turn, destination, intent, stop, stage):
+        return run_tool(self.store, self.settings, turn, destination, intent, stop, stage)
+
     def kindroid_client(self):
         references = self.session.config.model.settings
         if references == DEFAULT_KINDROID.settings:
@@ -60,7 +64,7 @@ class SessionConversation:
             return LocalSessionProvider(self, context)
         if model.provider == "kindroid":
             client, destination = self.kindroid_client()
-            return SimpleNamespace(label=model.name, speaker="Hannah", send=client.send,
+            return SimpleNamespace(label=model.name, speaker="Hannah", send=client.send, tools=True,
                                    destination_ref=destination)
         profile = model.api(config.prompt)
         client = ChatClient(profile, self.settings.reply_key(profile.credential))

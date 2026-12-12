@@ -1,8 +1,51 @@
 import { element, setText } from "./view.js";
-import { action, button, offlineSummary, resizableComposer, status, transcript } from "./operator_forms.js";
+import { action, button, offlineSummary, positionPopover, resizableComposer, status, transcript } from "./operator_forms.js";
 import { renderMarkdown } from "./session_markdown.js";
 
 const title = "Kindroid Hannah";
+
+function toolPill(body, details) {
+  const existing = body.parentElement.querySelector(".session-tool");
+  if (existing) {
+    if (details) setText(existing.nextElementSibling, details);
+    else {
+      existing.nextElementSibling.remove();
+      existing.remove();
+    }
+    return;
+  }
+  if (!details) return;
+  const pill = element("button", "session-tool", "tool-call");
+  pill.type = "button";
+  const preview = element("pre", "workspace-popover session-tool-preview", details);
+  preview.id = "tool-" + crypto.randomUUID();
+  preview.popover = "auto";
+  preview.setAttribute("role", "tooltip");
+  pill.setAttribute("aria-describedby", preview.id);
+  let timer;
+  function show() {
+    clearTimeout(timer);
+    if (!preview.matches(":popover-open")) preview.showPopover();
+    positionPopover(preview, pill);
+  }
+  function leave(event) {
+    if (event.pointerType === "touch") return;
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      if (preview.matches(":popover-open") && !pill.matches(":focus-visible") &&
+          !preview.matches(":hover, :focus-within")) preview.hidePopover();
+    }, 160);
+  }
+  pill.addEventListener("pointerenter", event => { if (event.pointerType !== "touch") show(); });
+  pill.addEventListener("focus", () => { if (pill.matches(":focus-visible")) show(); });
+  pill.addEventListener("click", show);
+  preview.addEventListener("pointerenter", () => clearTimeout(timer));
+  for (const node of [pill, preview]) {
+    node.addEventListener("pointerleave", leave);
+    node.addEventListener("blur", leave);
+  }
+  body.before(pill, preview);
+}
 
 export const sessions = {
   title, icon: "▤", fullWidth: 315, fullHeight: 225, offline: true,
@@ -68,7 +111,9 @@ export const sessions = {
       transcript(history, display.messages, JSON.stringify([display.id, page?.before, display.messages]), {
         outgoing: message => message.speaker === "Marc",
         renderBody: (target, body, message) => {
-          if (message.id.startsWith("kindroid-history-")) setText(target, body);
+          toolPill(target, message.tool_call);
+          target.hidden = !body;
+          if (message.id.startsWith("kindroid-history-") || message.speaker === "System") setText(target, body);
           else renderMarkdown(target, body);
         },
       });

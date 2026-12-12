@@ -1801,6 +1801,12 @@ An earlier **Office only** preference maps to an approved worker named
 **Office PC** if it is registered. Use **Routing** to review the migrated
 choice or assign a different worker.
 
+## Hannah tools in Voice Harness
+
+For typed and spoken API turns, see [local tool routing and optional reports](hannah-tools.md).
+This route keeps service tokens on the harness side. The existing cloud Apps below
+remain available for separate deployments. Enable only one execution route per App.
+
 ## Hannah Alarms
 
 Use the separate **Hannah Alarms** Kindroid App to set, edit, delete, and list
