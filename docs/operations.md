@@ -265,7 +265,9 @@ definitions within 64 KiB, with unique text keys and ordinary YAML values.
 
 Bases supports global and per-view filters, `and`, `or`, `not`, comparisons,
 arithmetic, array literals, property indexing, and method chains. Formulas
-can refer to other formulas. Date and time values support calendar arithmetic
+can refer to other formulas. Simple filters such as `category == "project"`
+can eliminate candidates in SQLite before evaluating typed expressions.
+Date and time values support calendar arithmetic
 such as `note.due + "1 week"` and formatting such as
 `file.mtime.format("YYYY-MM-DD")`. Results expose dates as ISO values.
 When the approved folder contains Obsidian property types in
@@ -2107,7 +2109,7 @@ during an approved disposable conversation.
 
 ### Connect the phone to the tailnet
 
-1. Put the laptop and phone on your Tailscale network. Keep the laptop awake
+1. Put the voice host and phone on your Tailscale network. Keep the host awake
    with Voice Harness running while using the phone.
 2. Install the optional runtime once from the repository with
    `.\scripts\setup-phone.ps1`. This uses uv and CPython 3.13.
@@ -2115,7 +2117,7 @@ during an approved disposable conversation.
    Leave it running and copy the private HTTPS address it prints.
    [Tailscale Serve](https://tailscale.com/docs/features/tailscale-serve)
 4. Restart Voice Harness from a regular PowerShell window with
-   `.\scripts\start.ps1 -Phone -PhoneOrigin 'https://your-laptop.your-tailnet.ts.net'`.
+   `.\scripts\start.ps1 -Phone -PhoneOrigin 'https://your-host.your-tailnet.ts.net'`.
    Copy the **Phone link** shown in Monitor's **Settings**. Both phone clients
    use the signed-in Tailscale user with access to that Serve address.
 
@@ -2138,12 +2140,22 @@ from the repository root.
 
 Install `android/app/build/outputs/apk/debug/app-debug.apk` on the phone.
 With the phone connected to Tailscale, open **Kindroid Hannah**, tap **Host**,
-and paste the **Phone link**. Choose a saved conversation. The phone shows the
-selected model and can page back through saved messages.
+and paste the **Phone link** from the machine that runs the voice host. On the
+Office PC deployment, use its private Tailscale Serve address. Hannah saves that
+address and uses it for sessions, calls, and replay. If Hannah reports that the
+phone service is unavailable with HTTP 502, 503, or 504, check the voice host and
+its loopback listener behind Tailscale Serve. Choose a saved conversation to see
+the selected model and page back through saved messages.
+
+For a scheduled Windows phone host, use `scripts/start-phone-host.ps1` with
+the repository, speech assets, private origin, WebRTC address, and an existing
+log directory. The launcher keeps stdout and stderr separate, records process
+exit codes in `host-runs.log`, and retries failed exits. A clean shutdown ends
+the task normally.
 
 - Use **Send** for a typed turn and **Stop** to cancel a typed turn started from
   the phone. If the response is lost, Hannah keeps the draft and checks the
-  laptop's receipt. **Send** retries the same draft with the same submission
+  host's receipt. **Send** retries the same draft with the same submission
   ID. Use **Resolve pending send** after checking the shared conversation if
   you need to release that draft. Receipt-based sending requires an updated
   host alongside the updated Android app.
@@ -2195,6 +2207,15 @@ A failed send is marked **Not sent** or **Delivery unconfirmed**. The call
 stays open and a later utterance starts a new turn. The host retains the
 unconfirmed turn for desktop review. An earlier unresolved turn appears as
 an issue on the phone and a phone call can still start.
+
+The host streams Kindroid replies over HTTP/1.1. If the reply stream fails
+after text arrives, the call marks the reply incomplete and drops pending
+audio. Cancelling during the final audio drain also drops unplayed frames.
+
+Kindroid calls have a 3,800 UTF-8 byte limit per dictated message. A short beep
+warns that about five seconds of speech remain at the recent pace. At the
+limit Voice Harness sends the captured text, ending at a word boundary when
+possible. Pause before continuing in a new hands-free turn.
 
 To enable phone mode when starting the host from Monitor, save an ignored
 `var/phone-launch.json` with an `origin` field containing the private HTTPS
@@ -2351,6 +2372,10 @@ also compare the end of the pause with quiet and above-threshold background audi
 The same generated input through the Windows and WebRTC adapters verifies
 phrase confirmation across gaps, preservation of a confirmed draft, and
 completion based on received audio time.
+The dictation and phone fixtures cover the Kindroid length warning, the byte
+limit, and the pause required before the next turn. For installed handset
+acceptance, listen for a single beep near the limit in an approved disposable
+Kindroid call and check that the captured message is sent once.
 Recognition fixtures check expiry and reuse across calls in both residency modes.
 Settings fixtures check module-specific saves, failed writes, migration from
 version 1, and the saved model choices after a restart.

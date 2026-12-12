@@ -67,10 +67,11 @@ class AcceptAudio(Protocol):
 class Microphone(Protocol):
     def open(self) -> AbstractContextManager: ...
     def discard_buffered(self) -> None: ...
-    # A bool result from accept overrides the pause decision for automatic capture.
+    # True ends capture. False defers the automatic pause decision.
     def capture(self, settings: CallInput, stop: Cancellation, stage: Stage,
                 accept: AcceptAudio, *,
-                speech_started: Callable[[bool], None], reply_pending: Callable[[], bool]) -> bool: ...
+                speech_started: Callable[[bool], None], reply_pending: Callable[[], bool],
+                after_limit: bool = False) -> bool: ...
 
 
 class Recognizer(Protocol):

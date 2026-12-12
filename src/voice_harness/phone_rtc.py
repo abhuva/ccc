@@ -42,7 +42,7 @@ class ReplyTrack(AudioStreamTrack):
                 self.audio.finish("Reply playback finished.")
             return result or bytes(OUTPUT_BYTES)
         try:
-            return self.audio.output.get_nowait()
+            return self.audio.read_output()
         except Empty:
             return bytes(OUTPUT_BYTES)
 

@@ -61,14 +61,14 @@ final class PhoneSubmission {
     Settled settle(Pending pending, JSONObject receipt) {
         if (receipt == null || receipt.optString("turn").isEmpty() || !clear(pending)) return null;
         return switch (receipt.optString("status")) {
-            case "not_sent" -> new Settled(false, "The laptop recorded the message as not sent. The draft is still here.");
-            case "uncertain" -> new Settled(false, "The laptop could not confirm delivery. Check the conversation.");
+            case "not_sent" -> new Settled(false, "The host recorded the message as not sent. The draft is still here.");
+            case "uncertain" -> new Settled(false, "The host could not confirm delivery. Check the conversation.");
             case "interrupted" -> receipt.optBoolean("confirmed")
                     ? new Settled(true, "Message sent. The reply was interrupted.")
-                    : new Settled(false, "The laptop recorded an interrupted send. Check the conversation.");
+                    : new Settled(false, "The host recorded an interrupted send. Check the conversation.");
             case "failed" -> receipt.optBoolean("confirmed")
                     ? new Settled(true, "Message sent. The reply was incomplete.")
-                    : new Settled(false, "The laptop recorded a failed reply. Check the conversation.");
+                    : new Settled(false, "The host recorded a failed reply. Check the conversation.");
             default -> new Settled(true, "");
         };
     }

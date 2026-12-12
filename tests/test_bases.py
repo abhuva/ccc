@@ -18,7 +18,7 @@ from voice_harness.bases_edit import (change_cells, change_configuration, change
                                       suggestions)
 from voice_harness.bases_dates import Duration, offset
 from voice_harness.bases_index import BasesRunner, RootWatch, Scan, describe, walk
-from voice_harness.bases_query import list_views, query
+from voice_harness.bases_query import Compiler, _QueryEvaluation, list_views, query
 from voice_harness.bases_store import BasesStore
 from voice_harness.bases_values import LinkValue, ViewValues, wire
 from voice_harness.bases_yaml import base_yaml, frontmatter
@@ -143,6 +143,79 @@ class BasesTests(unittest.TestCase):
         self.assertEqual(status["indexed"], 7)
         self.assertEqual(status["issueCount"], 1)
         self.assertEqual(status["issues"][0]["path"], "Projects/broken.md")
+
+    def test_simple_note_filters_skip_unrelated_rows_before_typed_evaluation(self):
+        self.write("Tasks.base", """filters:
+  and:
+    - 'category == "project"'
+    - 'note.type == "funding"'
+    - 'status != "closed"'
+    - '!file.path.contains("_template")'
+views:
+  - type: table
+    order: [amount]
+    sort: [{property: amount, direction: DESC}]
+    summaries: {amount: Sum}
+""")
+        for number in range(20):
+            self.write(f"other-{number}.md", "---\ncategory: miscellaneous\ntype: funding\n---\n")
+        for name, kind, status, amount in (("low", "funding", "open", 2),
+                                           ("high", "funding", "open", 10),
+                                           ("closed", "funding", "closed", 20),
+                                           ("wrong-type", "report", "open", 100),
+                                           ("_template", "funding", "open", 200)):
+            self.write(f"{name}.md", f"---\ncategory: project\ntype: {kind}\nstatus: {status}\namount: {amount}\n---\n")
+        self.scan()
+        with patch.object(Compiler, "note_comparison", return_value=None):
+            expected = self.results(editing=True)
+        paths = set()
+        original_test = _QueryEvaluation.test
+
+        def test_filter(runtime, slot, path):
+            paths.add(path)
+            return original_test(runtime, slot, path)
+
+        with patch.object(_QueryEvaluation, "test", test_filter):
+            result = self.results(editing=True)
+        self.assertEqual(result, expected)
+        self.assertEqual([row["path"] for row in result["rows"]], ["high.md", "low.md"])
+        self.assertEqual(result["summaries"][0]["values"][0]["value"], 12)
+        self.assertEqual(paths, {"low.md", "high.md", "closed.md", "wrong-type.md", "_template.md"})
+
+    def test_simple_note_comparisons_preserve_typed_equality_and_filter_groups(self):
+        self.write("Tasks.base", "{}")
+        self.write(".obsidian/types.json", '{"types":{"text date":"text"}}')
+        self.write("project.md", "Reference target")
+        self.write("literal.md", """---
+category: project
+active: true
+due: 2026-03-10
+text date: 2026-03-10
+---
+""")
+        self.write("wiki.mdown", '---\ncategory: "[[project]]"\nactive: 1\n---\n')
+        self.write("markdown.md", '---\ncategory: "![label](project.md)"\nactive: "true"\n---\n')
+        self.write("other.md", "---\ncategory: [project]\nactive: false\ndue: null\n---\n")
+        self.scan()
+        cases = (
+            ('"project" == note.category', ["literal.md", "markdown.md", "wiki.mdown"]),
+            ('category != "project"', ["other.md", "project.md"]),
+            ('active == true', ["literal.md"]),
+            ('active != false', ["literal.md", "markdown.md", "project.md", "wiki.mdown"]),
+            ('due == null', ["markdown.md", "other.md", "project.md", "wiki.mdown"]),
+            ('due == "2026-03-10"', []),
+            ('note["text date"] == "2026-03-10"', ["literal.md"]),
+            ({"not": [{"or": ["active == null", 'category == "project"']}]}, ["other.md"]),
+        )
+        for filters, paths in cases:
+            with self.subTest(filters=filters):
+                source = json.dumps({"filters": {"and": ['file.ext != "base"', filters]}})
+                options = {"context": "Tasks.base", "source": source}
+                with patch.object(Compiler, "note_comparison", return_value=None):
+                    expected = self.results(**options)
+                result = self.results(**options)
+                self.assertEqual(result, expected)
+                self.assertEqual([row["path"] for row in result["rows"]], paths)
 
     def test_paging_limits_and_explicit_unsupported_syntax(self):
         self.write("Tasks.base", "views: [{type: table, name: Notes, limit: 51}]")

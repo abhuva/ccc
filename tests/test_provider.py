@@ -6,7 +6,7 @@ from threading import Event, Thread
 import unittest
 from unittest.mock import MagicMock, Mock, patch
 
-from PyQt6.QtNetwork import QNetworkAccessManager
+from PyQt6.QtNetwork import QNetworkAccessManager, QNetworkRequest
 from PyQt6.QtWidgets import QApplication
 
 from voice_harness.contracts import VoiceError
@@ -58,9 +58,15 @@ class ProviderTests(unittest.TestCase):
             self.assertEqual(float(guard.read_text()), now + 600)
             self.assertEqual(get.call_count, 2)
 
-    def test_qt_sends_exactly_one_post_and_never_follows_redirect(self):
+    def test_kindroid_uses_http1_and_never_repeats_a_post(self):
         app = QApplication.instance() or QApplication([])
         posts = []
+        http2_options = []
+
+        class Manager(QNetworkAccessManager):
+            def createRequest(self, operation, request, outgoingData=None):
+                http2_options.append(request.attribute(QNetworkRequest.Attribute.Http2AllowedAttribute))
+                return super().createRequest(operation, request, outgoingData)
 
         class Handler(BaseHTTPRequestHandler):
             def log_message(self, *_args):
@@ -78,7 +84,7 @@ class ProviderTests(unittest.TestCase):
         with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
             producer = Thread(target=server.serve_forever, daemon=True)
             producer.start()
-            manager = QNetworkAccessManager()
+            manager = Manager()
             try:
                 with patch("voice_harness.provider.BASE", f"http://127.0.0.1:{server.server_port}/"):
                     self.assertEqual("".join(stream_reply(manager, "fixture", "example", "hello", Event())),
@@ -86,6 +92,7 @@ class ProviderTests(unittest.TestCase):
                     with self.assertRaisesRegex(VoiceError, "307"):
                         list(stream_reply(manager, "fixture", "example", "redirect", Event()))
                 self.assertEqual([path for path, _ in posts], ["/send-message", "/send-message"])
+                self.assertEqual(http2_options, [False, False])
                 self.assertEqual(posts[0][1], {"ai_id": "example", "message": "hello", "stream": True})
             finally:
                 server.shutdown()

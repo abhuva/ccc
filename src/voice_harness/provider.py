@@ -19,7 +19,8 @@ HISTORY_LOOKBACK_HOURS = 24
 
 def stream_reply(manager, key, kin_id, message, stop, *, on_submit=None):
     payload = {"ai_id": kin_id, "message": message, "stream": True}
-    packets = post_packets(manager, BASE + "send-message", key, payload, stop, on_submit=on_submit,
+    # Kindroid reply streams can fail with a protocol error after sending text over HTTP/2.
+    packets = post_packets(manager, BASE + "send-message", key, payload, stop, on_submit=on_submit, allow_http2=False,
                            rejection=lambda status: PostRejected(
                                status, f"Kindroid returned HTTP {status}."))
     try:
@@ -39,7 +40,8 @@ class PostRejected(VoiceError):
         return self.status in (400, 401, 402, 403, 404, 413, 422, 429)
 
 
-def post_packets(manager, endpoint, key, payload, stop, *, on_submit=None, service="Kindroid", rejection=PostRejected):
+def post_packets(manager, endpoint, key, payload, stop, *, on_submit=None, service="Kindroid",
+                 rejection=PostRejected, allow_http2=True):
     """A cancellable POST with a non-rewindable request body."""
     from PyQt6.QtCore import QEventLoop, QIODevice, QTimer, QUrl
     from PyQt6.QtNetwork import QNetworkReply, QNetworkRequest
@@ -81,6 +83,8 @@ def post_packets(manager, endpoint, key, payload, stop, *, on_submit=None, servi
     request.setAttribute(QNetworkRequest.Attribute.DoNotBufferUploadDataAttribute, True)
     request.setAttribute(QNetworkRequest.Attribute.RedirectPolicyAttribute,
                          QNetworkRequest.RedirectPolicy.ManualRedirectPolicy)
+    if not allow_http2:
+        request.setAttribute(QNetworkRequest.Attribute.Http2AllowedAttribute, False)
     request.setTransferTimeout(180_000)
     if on_submit is not None:
         on_submit(time.monotonic())

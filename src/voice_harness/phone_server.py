@@ -183,7 +183,8 @@ class PhoneGateway:
                 await asyncio.wait_for(peer.connected.wait(), timeout=12)
                 if audio.closed.is_set() or socket.closed:
                     raise VoiceError("The WebRTC audio connection closed.")
-            updates = asyncio.create_task(self.send_updates(socket, audio, stream_pcm=mode != "rtc"))
+            updates = asyncio.create_task(self.send_updates(
+                socket, audio, read_pcm=audio.read_output if mode == "ptt" else None))
             if playing:
                 audio.say("Playing original reply")
             else:
@@ -249,7 +250,7 @@ class PhoneGateway:
         updates = None
         try:
             await socket.send_json({"type": "ready"})
-            updates = asyncio.create_task(self.send_updates(socket, receiver, stream_pcm=True))
+            updates = asyncio.create_task(self.send_updates(socket, receiver, read_pcm=receiver.output.get_nowait))
             async for message in socket:
                 if action(message).get("type") == "hangup":
                     break
@@ -261,7 +262,7 @@ class PhoneGateway:
                 updates.cancel()
                 await asyncio.gather(updates, return_exceptions=True)
 
-    async def send_updates(self, socket, audio, *, stream_pcm):
+    async def send_updates(self, socket, audio, *, read_pcm):
         clock = asyncio.get_running_loop().time
         next_audio = clock()
         try:
@@ -275,9 +276,9 @@ class PhoneGateway:
                 if audio.closed.is_set():
                     await socket.close()
                     return
-                if stream_pcm and clock() >= next_audio:
+                if read_pcm is not None and clock() >= next_audio:
                     try:
-                        frame = audio.output.get_nowait()
+                        frame = read_pcm()
                     except Empty:
                         pass
                     else:

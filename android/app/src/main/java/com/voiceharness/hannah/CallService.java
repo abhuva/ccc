@@ -68,13 +68,13 @@ public final class CallService extends Service {
         final long started = SystemClock.elapsedRealtime();
         boolean rtcWaiting;
         final Runnable connectDeadline = () -> {
-            if (run == this) end(this, "Connection timed out. Check the laptop and Tailscale.", true);
+            if (run == this) end(this, "Connection timed out. Check the host and Tailscale.", true);
         };
         final Runnable audioDeadline = () -> {
             if (run == this && rtcWaiting) end(this, "The call lost its audio connection.", true);
         };
         boolean micWaiting;
-        String stage = "Connecting to the laptop…";
+        String stage = "Connecting to the host…";
         String issue = "";
         WebSocket socket;
         RtcAudio rtc;
@@ -253,7 +253,7 @@ public final class CallService extends Service {
                 main.postDelayed(next.audioDeadline, 8_000);
                 publish(next);
             }
-            case FAILED, CLOSED -> end(next, "The call lost its audio connection. Check Tailscale and the laptop.", true);
+            case FAILED, CLOSED -> end(next, "The call lost its audio connection. Check Tailscale and the host.", true);
             default -> { }
         }
     }
@@ -271,7 +271,7 @@ public final class CallService extends Service {
                         return;
                     }
                     if (!socket.send(request.toString())) {
-                        end(next, "Could not start audio on the laptop.", true);
+                        end(next, "Could not start audio on the host.", true);
                     }
                 });
             }
@@ -282,14 +282,14 @@ public final class CallService extends Service {
 
             @Override public void onClosing(WebSocket socket, int code, String reason) {
                 socket.close(1000, null);
-                disconnected(next, "Audio disconnected. Check Tailscale and the laptop.");
+                disconnected(next, "Audio disconnected. Check Tailscale and the host.");
             }
 
             @Override public void onFailure(WebSocket socket, Throwable error, Response response) {
                 int code = response == null ? 0 : response.code();
                 disconnected(next, code == 401 || code == 403
                         ? "Access denied. Check your Tailscale login."
-                        : "Audio disconnected. Check Tailscale and the laptop.");
+                        : "Audio disconnected. Check Tailscale and the host.");
             }
         });
     }
@@ -334,7 +334,7 @@ public final class CallService extends Service {
             }
             publish(next);
         } catch (JSONException failure) {
-            end(next, "The laptop returned an invalid audio response.", true);
+            end(next, "The host returned an invalid audio response.", true);
         }
     }
 

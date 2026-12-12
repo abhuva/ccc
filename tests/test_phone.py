@@ -17,7 +17,7 @@ from voice_harness.call import run_call
 from voice_harness.contracts import CallInput, DeliveryConfirmed, ReplyCompleted, ReplyFailed, ReplyText, VoiceError
 from voice_harness.dictation import capture_turn
 from voice_harness.echo import FRAME_SAMPLES, FRAME_SECONDS
-from voice_harness.phone_audio import OUTPUT_RATE, OUTPUT_SAMPLES, PhoneAudio
+from voice_harness.phone_audio import OUTPUT_RATE, OUTPUT_SAMPLES, TURN_LIMIT_WARNING_FRAMES, PhoneAudio
 from voice_harness.speaker import SynthesizedSpeech
 from voice_harness.state import State
 from voice_harness.synthesis import PCM
@@ -41,6 +41,17 @@ IDENTITY = {"Tailscale-User-Login": "operator@example.invalid"}
 
 
 class PhoneCaptureTests(unittest.TestCase):
+    def test_push_to_talk_finishes_when_dictation_reaches_its_limit(self):
+        audio = PhoneAudio("ptt")
+        microphone = audio.microphone(lambda *_: None)
+        with microphone.open():
+            audio.feed("press")
+            audio.feed(bytes(2 * FRAME_SAMPLES))
+            audio.feed(None)
+            self.assertTrue(microphone.capture(CallInput(), Event(), lambda *_: None,
+                                               lambda *_: True, speech_started=lambda _: None,
+                                               reply_pending=lambda: False))
+
     def test_hands_free_preserves_received_audio_across_loss(self):
         voice = np.full(FRAME_SAMPLES, 4000, dtype="<i2").tobytes()
         silence = bytes(len(voice))
@@ -142,6 +153,27 @@ class PhoneCaptureTests(unittest.TestCase):
                 stop.set()
         self.assertEqual([event["waiting"] for event in audio.events if event["type"] == "mic_stream"],
                          [True, False])
+
+
+class PhonePlaybackTests(unittest.TestCase):
+    def test_cancelling_during_final_drain_discards_audio_and_replay(self):
+        audio = PhoneAudio("rtc")
+        stop = Event()
+        settings = SimpleNamespace(speed=1.0, bass=0, mid=0, treble=0)
+        pcm = iter([PCM(OUTPUT_RATE, tone(OUTPUT_RATE, 4).tobytes())])
+        sink = audio.playback(settings, lambda *_: None)
+
+        def cancel_drain(_seconds):
+            self.assertFalse(audio.output.empty())
+            stop.set()
+
+        with audio.record_reply("fixture"), patch("voice_harness.phone_audio.sleep", cancel_drain):
+            sink.play(lambda: next(pcm, None), stop, lambda _: None)
+
+        self.assertTrue(stop.is_set())
+        self.assertTrue(audio.output.empty())
+        self.assertIn({"type": "flush"}, audio.events)
+        self.assertIsNone(audio.replay("fixture"))
 
 
 @unittest.skipUnless(PHONE_MODULES, "requires scripts/setup-phone.ps1")
@@ -400,6 +432,17 @@ class PhoneTests(unittest.IsolatedAsyncioTestCase):
         for samples in (quiet, loud, quiet):
             np.testing.assert_array_equal((await call.recv()).to_ndarray().ravel(), samples)
             np.testing.assert_array_equal((await replay.recv()).to_ndarray().ravel(), samples)
+
+    async def test_turn_limit_warning_plays_on_the_handset_call_track(self):
+        audio = PhoneAudio("rtc")
+        reply = np.full(OUTPUT_SAMPLES, 1000, dtype="<i2")
+        audio.output.put_nowait(reply.tobytes())
+        audio.play_turn_limit_warning()
+        track = ReplyTrack(audio)
+        for _ in range(TURN_LIMIT_WARNING_FRAMES):
+            frame = (await track.recv()).to_ndarray()
+            self.assertGreater(np.abs(frame).max(), 1000)
+        np.testing.assert_array_equal((await track.recv()).to_ndarray().ravel(), reply)
 
     async def test_mobile_replays_scoped_original_audio_over_receive_only_webrtc(self):
         self.gateway.origin = TAILNET_ORIGIN

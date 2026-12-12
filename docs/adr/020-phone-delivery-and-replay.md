@@ -2,7 +2,7 @@
 kind: decision
 scope: voice-harness
 status: accepted
-reviewed: 2026-11-29
+reviewed: 2026-12-10
 ---
 
 # ADR-020 Phone turn recovery and replay
@@ -20,6 +20,10 @@ A confirmed delivery or definite rejection clears its own claim, and an
 unconfirmed claim stays available for desktop reconciliation. The phone can
 continue after an exchange failure and start a fresh turn after it settles.
 Phone-only startup serves the current call without loading provider history.
+Kindroid sends use HTTP/1.1 from the start. In December 2026 the Office PC
+logged an HTTP/2 protocol error after reply text had arrived, which stopped
+playback and left the reply incomplete. The POST still has a one-shot body
+and a failed stream remains a failed reply.
 
 The handset playback sink keeps a bounded in-memory copy of each completed
 reply's PCM. The handset requests it by message ID using a key scoped to its

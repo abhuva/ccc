@@ -10,8 +10,8 @@ import numpy as np
 from sounddevice import CallbackStop
 
 from voice_harness.contracts import CallInput, VoiceError
-from voice_harness.dictation import capture_turn
-from voice_harness.echo import EchoProcessor, FRAME_SAMPLES, FRAME_SECONDS, PlaybackReference
+from voice_harness.dictation import DictationLimit, capture_turn
+from voice_harness.echo import EchoProcessor, FRAME_SAMPLES, FRAME_SECONDS, PlaybackReference, RATE
 from voice_harness.microphone import WindowsMicrophone
 from voice_harness.phone_audio import BrowserEchoControl, PhoneAudio
 from voice_harness.render_device import ReferencedOutput
@@ -264,7 +264,49 @@ class BargeAudioTests(unittest.TestCase):
                 else:
                     self.assertIn("Keep these words [...]", windows[1])
 
-    def capture_hands_free_fixture(self, pattern, *, phone, settings=None, recognizer=None):
+    def test_long_dictation_warns_once_then_finishes_at_a_utf8_word_boundary(self):
+        phrase = "Wir hören zu und sprechen weiter."
+        waveform = np.sin(np.arange(FRAME_SAMPLES) * 2 * np.pi * 160 / RATE)
+        voiced = (4000 * waveform).astype(np.int16).reshape((-1, 1))
+        soft = (500 * waveform).astype(np.int16).reshape((-1, 1))
+        pattern = ([(voiced, 0)] * 25 + [(soft, 0)] * 15) * 75
+        for phone in (False, True):
+            with self.subTest(phone=phone):
+                decoded, warnings = [], []
+
+                def transcribe(_samples):
+                    decoded.append(phrase)
+                    return phrase
+
+                limit = DictationLimit(340, lambda: warnings.append(len(decoded)))
+                text, drafts, received = self.capture_hands_free_fixture(
+                    pattern, phone=phone, settings=CallInput(finish=4.0),
+                    recognizer=SimpleNamespace(transcribe=transcribe), length_limit=limit)
+
+                self.assertTrue(limit.reached)
+                self.assertEqual(len(warnings), 1)
+                self.assertIn(len(decoded) - warnings[0], (2, 3, 4))
+                self.assertLess(received, len(pattern))
+                self.assertEqual(drafts[-1], text)
+                self.assertGreater(len(text.encode("utf-8")), 320)
+                self.assertLessEqual(len(text.encode("utf-8")), limit.max_bytes)
+                self.assertEqual(text.split(), " ".join(decoded).split()[:len(text.split())])
+
+    def test_continuous_speech_after_a_cutoff_waits_for_a_fresh_phrase(self):
+        pattern = [4000] * 75 + [0] * 25 + [4000] * 30 + [0] * 45 + [5000] * 25
+        device = Mock()
+        device.read.side_effect = [(np.full((FRAME_SAMPLES, 1), level, dtype=np.int16), index * FRAME_SECONDS, 0)
+                                   for index, level in enumerate(pattern)] + [None]
+        microphone = SpeechInput(device, BrowserEchoControl(), Mock())
+        accepted = Mock(side_effect=lambda pcm, _active, **_: bool(np.any(pcm == 5000)))
+        started = Mock()
+
+        self.assertTrue(microphone.capture(CallInput(finish=0.4), Event(), Mock(), accepted,
+                                           speech_started=started, reply_pending=lambda: False, after_limit=True))
+        started.assert_called_once_with(False)
+        self.assertNotIn(4000, np.concatenate([call.args[0] for call in accepted.call_args_list]))
+
+    def capture_hands_free_fixture(self, pattern, *, phone, settings=None, recognizer=None, length_limit=None):
         meter = Mock()
         if phone:
             device = PhoneAudio("rtc")
@@ -306,7 +348,7 @@ class BargeAudioTests(unittest.TestCase):
             text = capture_turn(microphone, lambda *_: nullcontext(recognizer),
                                 settings or CallInput(chunk=0.1, finish=0.4), Event(), Mock(), drafts.append,
                                 capture_started=Mock(), speech_started=Mock(), reply_pending=lambda: False,
-                                hands_free=True)
+                                hands_free=True, length_limit=length_limit)
         return text, drafts, received
 
     def test_recognized_words_finish_desktop_dictation_under_constant_noise(self):

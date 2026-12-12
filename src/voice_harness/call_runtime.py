@@ -15,6 +15,7 @@ from .node_protocol import ModelChoice
 from .placement import LOCAL
 from .playback import AudioPlayback
 from .recognizer import DictateRecognizer, recognition_key
+from .render_device import play_turn_limit_warning
 from .speaker import SynthesizedSpeech
 from .speech_input import SpeechInput
 from .work_types import Lineage, ResourceProfile
@@ -198,13 +199,14 @@ class CallOperation:
                         self.speaker = SynthesizedSpeech(model, sink, buffered_reply=True)
                 replay = (self.phone.record_reply if self.phone is not None and
                           not (self.desktop_phone_output or self.receiver) else lambda _: nullcontext())
+                warn = self.phone.play_turn_limit_warning if self.phone is not None else play_turn_limit_warning
                 run_call(microphone, recognize, self.speaker, provider, harness.state,
                          self.call_input, stop, stage, lambda message: context.report("message", message), ready,
                          work=harness.call_work(job, cloud=self.session.cloud),
                          completed=lambda message: context.report("completed_message", message),
                          continue_after_failure=self.phone is not None, record_reply=replay,
                          issue=lambda label, text: context.report("call_issue", label, text), session=self.session,
-                         hands_free=self.phone is None or self.phone.mode == "rtc")
+                         hands_free=self.phone is None or self.phone.mode == "rtc", warn_turn_limit=warn)
         finally:
             with self._playback_lock:
                 self.speaker = None

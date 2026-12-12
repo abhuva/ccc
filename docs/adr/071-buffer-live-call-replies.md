@@ -28,7 +28,8 @@ seconds of source audio. A complete segment can cross the duration
 threshold so playback keeps the existing segment boundaries.
 
 The queue follows the same cancellation as synthesis and playback.
-The host can drop queued PCM when the operator interrupts. Output adapters
+The host drops unplayed PCM on cancellation, including when it arrives
+during the final device drain. Output adapters
 retain their own device queues, and saved replay uses the cached PCM
 described in [ADR-047](047-android-reply-playout.md).
 

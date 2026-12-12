@@ -16,6 +16,10 @@ from .session_profiles import DEFAULT_KINDROID
 from .work_types import Lineage
 
 
+# A conservative sending budget based on accepted voice turns.
+KINDROID_VOICE_LIMIT_BYTES = 3800
+
+
 @dataclass(frozen=True)
 class SessionConversation:
     store: object
@@ -61,7 +65,7 @@ class SessionConversation:
         if model.provider == "kindroid":
             client, destination = self.kindroid_client()
             return SimpleNamespace(label=model.name, speaker="Hannah", send=client.send,
-                                   destination_ref=destination)
+                                   destination_ref=destination, voice_limit=KINDROID_VOICE_LIMIT_BYTES)
         profile = model.api(config.prompt)
         client = ChatClient(profile, self.settings.reply_key(profile.credential))
 

@@ -2,8 +2,10 @@
 
 from bisect import bisect_left
 from collections import deque
+from collections.abc import Callable
 from contextlib import ExitStack
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
 import re
 from threading import Event
 
@@ -17,6 +19,26 @@ WORDS = re.compile(r"[^\W_]+(?:['’-][^\W_]+)*")
 AUDIO_GAP = "[...]"
 TURN_WORDS = 3
 WORD_SUPPORT_TOLERANCE = round(0.2 / FRAME_SECONDS)
+LENGTH_WARNING_SECONDS = 5
+MIN_WARNING_BYTES_PER_SECOND = 20
+
+
+@dataclass
+class DictationLimit:
+    max_bytes: int
+    warn: Callable[[], None]
+    reached: bool = False
+
+
+def _fit_prefix(text, raw, available, *, has_prefix):
+    prefix = raw[:available].decode("utf-8", errors="ignore")
+    if prefix and not (prefix[-1].isspace() or text[len(prefix)].isspace()):
+        words = prefix.rsplit(None, 1)
+        if len(words) > 1:
+            prefix = words[0]
+        elif has_prefix:
+            return ""
+    return prefix.rstrip()
 
 
 class SpeechFinish:
@@ -83,7 +105,7 @@ class SpeechFinish:
 
 
 def capture_turn(microphone, open_recognizer, settings, stop, stage, draft, *, capture_started, speech_started,
-                 reply_pending, hands_free=False, timing=None):
+                 reply_pending, hands_free=False, timing=None, length_limit=None, after_limit=False):
     parts = []
     previous = None
     phrase = None
@@ -93,7 +115,8 @@ def capture_turn(microphone, open_recognizer, settings, stop, stage, draft, *, c
     abandoned = Event()
     captured = Event()
     opening = None
-    chars = 0
+    size = 0
+    warned = False
     finish = SpeechFinish(settings.finish, settings.threshold) if hands_free else None
 
     class DecodeCancellation:
@@ -103,11 +126,23 @@ def capture_turn(microphone, open_recognizer, settings, stop, stage, draft, *, c
     decode_stop = DecodeCancellation()
 
     def append_text(separator, text):
-        nonlocal chars
-        chars += len(separator) + len(text)
-        if chars > 16_384:
-            raise VoiceError("The turn exceeded the transcript limit and was not sent.")
-        parts.extend((separator, text))
+        nonlocal size
+        if length_limit is None:
+            size += len(separator) + len(text)
+            if size > 16_384:
+                raise VoiceError("The turn exceeded the transcript limit and was not sent.")
+        else:
+            if length_limit.reached:
+                return
+            available = max(0, length_limit.max_bytes - size - len(separator))
+            raw = text.encode("utf-8")
+            length_limit.reached = len(raw) >= available
+            if len(raw) > available:
+                text = _fit_prefix(text, raw, available, has_prefix=bool(parts))
+            if text:
+                size += len(separator) + len(text.encode("utf-8"))
+        if text:
+            parts.extend((separator, text))
 
     def mark_gap():
         if confirmed and parts and parts[-1] != AUDIO_GAP and not decode_stop.is_set():
@@ -115,8 +150,8 @@ def capture_turn(microphone, open_recognizer, settings, stop, stage, draft, *, c
             draft("".join(parts))
 
     def decode(samples, paragraph, phrase_id, audio_start, repaired, through, speech_at):
-        nonlocal previous, chars, phrase, words, confirmed
-        if stop.is_set() or abandoned.is_set():
+        nonlocal previous, size, phrase, words, confirmed, warned
+        if decode_stop.is_set() or (confirmed and length_limit is not None and length_limit.reached):
             return
         recognizer = opening.result()
         if recognizer is None or stop.is_set() or abandoned.is_set():
@@ -136,9 +171,12 @@ def capture_turn(microphone, open_recognizer, settings, stop, stage, draft, *, c
             if not confirmed:
                 if phrase != phrase_id:
                     parts.clear()
-                    previous, chars, words, phrase = None, 0, 0, phrase_id
+                    previous, size, words, phrase = None, 0, 0, phrase_id
+                    if length_limit is not None:
+                        length_limit.reached = False
                 words += count
             separator = ("\n\n" if previous != paragraph else " ") if parts else ""
+            prior_size = size
             append_text(separator, text)
             previous = paragraph
             if not confirmed and words >= TURN_WORDS:
@@ -148,6 +186,13 @@ def capture_turn(microphone, open_recognizer, settings, stop, stage, draft, *, c
                 stage("Finishing your transcript" if captured.is_set() else "Recording · pause to finish")
             if confirmed:
                 draft("".join(parts))
+                if length_limit is not None and not warned and not captured.is_set():
+                    seconds = max(0.1, (through - audio_start) * FRAME_SECONDS)
+                    pace = max(MIN_WARNING_BYTES_PER_SECOND, (size - prior_size) / seconds)
+                    if length_limit.reached or length_limit.max_bytes - size <= LENGTH_WARNING_SECONDS * pace:
+                        warned = True
+                        stage("Message limit reached" if length_limit.reached else "Recording · near the message limit")
+                        length_limit.warn()
         return through, audio_start, positions, has_times, confirmed_here
 
     lease = ExitStack()
@@ -181,8 +226,9 @@ def capture_turn(microphone, open_recognizer, settings, stop, stage, draft, *, c
             enqueue(decode, samples, paragraph, phrase_id, audio_start, repaired, through, speech_at)
 
         # Limit the wait for evidence under sustained input while giving the recognizer usable chunks.
-        interval = (min(20 * DICTATION_BLOCK_FRAMES, max(DICTATION_BLOCK_FRAMES, finish.window))
-                    if finish is not None else None)
+        interval = 20 * DICTATION_BLOCK_FRAMES if length_limit is not None else None
+        if finish is not None:
+            interval = min(20 * DICTATION_BLOCK_FRAMES, max(DICTATION_BLOCK_FRAMES, finish.window))
         chunks = PauseChunks(settings.chunk, settings.paragraph, submit, decode_interval=interval)
 
         def settle_decode():
@@ -195,6 +241,8 @@ def capture_turn(microphone, open_recognizer, settings, stop, stage, draft, *, c
                 opening.result()
             while pending and pending[0].done():
                 settle_decode()
+            if confirmed and length_limit is not None and length_limit.reached:
+                return True
             if block is None:
                 chunks.break_phrase()
                 if finish is not None:
@@ -222,8 +270,9 @@ def capture_turn(microphone, open_recognizer, settings, stop, stage, draft, *, c
             return not pending
 
         try:
-            ended = microphone.capture(settings, stop, stage, accept,
-                                       speech_started=begin, reply_pending=reply_pending)
+            capture_options = {"after_limit": True} if after_limit else {}
+            ended = microphone.capture(settings, stop, stage, accept, speech_started=begin,
+                                       reply_pending=reply_pending, **capture_options)
             if not ended or stop.is_set() or opening is None:
                 return ""
             if timing is not None:
@@ -232,8 +281,12 @@ def capture_turn(microphone, open_recognizer, settings, stop, stage, draft, *, c
                     timing.mark("voice_end", at)
             captured.set()
             if confirmed:
-                stage("Finishing your transcript" if opening.done() else "Audio buffered · preparing speech recognition")
-            chunks.flush()
+                if length_limit is not None and length_limit.reached:
+                    stage("Message limit reached · finishing your turn")
+                else:
+                    stage("Finishing your transcript" if opening.done() else "Audio buffered · preparing speech recognition")
+            if length_limit is None or not length_limit.reached:
+                chunks.flush()
             opening.result()
             while pending:
                 settle_decode()

@@ -136,7 +136,7 @@ final class RtcAudio {
         @Override public void onSetFailure(String error) { failed(); }
 
         private void failed() {
-            if (!closed) listener.failed("Could not negotiate audio with the laptop.");
+            if (!closed) listener.failed("Could not negotiate audio with the host.");
         }
     }
 
@@ -145,7 +145,7 @@ final class RtcAudio {
             if (!closed) listener.connection(state);
         }
 
-        // The phone initiates the checks against the laptop's advertised UDP candidate.
+        // The phone initiates the checks against the host's advertised UDP candidate.
         @Override public void onIceCandidate(IceCandidate candidate) {}
         @Override public void onIceCandidatesRemoved(IceCandidate[] candidates) {}
         @Override public void onIceGatheringChange(PeerConnection.IceGatheringState state) {}

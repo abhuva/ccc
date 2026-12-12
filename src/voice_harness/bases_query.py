@@ -16,7 +16,9 @@ from time import monotonic
 from .bases_evaluator import Evaluation, FormulaLanguage
 from .bases_expression import expression, property_reference
 from .bases_functions import RegexValue, order_key, truth
-from .bases_values import DisplayValue, LinkValue, Statistics, ViewValues, decode as _decode, stringify, summary_sql, wire
+from .bases_store import NOTE_ROWS
+from .bases_values import (DisplayValue, LinkValue, Statistics, ViewValues, decode as _decode,
+                           stringify, summary_sql, web_url, wire)
 from .bases_yaml import YAML_LIMIT, base_source, mapping, property_types
 from .contracts import VoiceError
 from .local_files import MARKDOWN_TYPES, local_file
@@ -73,6 +75,37 @@ class Compiler:
             return f"(folder={exact} OR (folder>={start} AND folder<{end}))"
         return None
 
+    def note_comparison(self, node):
+        if node[:2] not in (("binary", "=="), ("binary", "!=")):
+            return None
+        _, operator, field, literal = node
+        if field[0] == "value":
+            field, literal = literal, field
+        if field[:2] == ("property", "note"):
+            name = field[2]
+        elif field[0] == "name" and field[1] not in ("file", "note", "formula", "this"):
+            name = field[1]
+        else:
+            return None
+        if literal[0] != "value" or not re.fullmatch(r"[\w -]+", name):
+            return None
+        value = literal[1]
+        if value is None or type(value) is bool:
+            key = self.bind(f'$."{name}"')
+            expected = "null" if value is None else "true" if value else "false"
+            sql_operator = "=" if operator == "==" else "<>"
+            stored_type = f"coalesce(CASE WHEN {NOTE_ROWS} THEN json_type(properties, {key}) END, 'null')"
+            return f"({stored_type} {sql_operator} '{expected}')"
+        if not isinstance(value, str) or "\0" in value or web_url(value.strip()):
+            return None
+        key, expected = self.bind(f'$."{name}"'), self.bind(value)
+        raw = f"json_extract(properties, {key})"
+        # Links can compare equal to a different spelling. Matching raw text can
+        # also be a date or link, so let the typed evaluator decide those cases.
+        could_match = f"({raw}={expected} OR {raw} LIKE '[%' OR {raw} LIKE '![%')"
+        return (f"(CASE WHEN {NOTE_ROWS} AND json_type(properties, {key})='text' AND {could_match} "
+                f"THEN base_test({self.slot(node)}, path) ELSE {int(operator == '!=')} END)")
+
     def compile(self, node, *, sort=False):
         if node[0] == "property" and node[1] == "file" and node[2] in _SIMPLE_FIELDS:
             field = _SIMPLE_FIELDS[node[2]]
@@ -85,7 +118,7 @@ class Compiler:
             raise VoiceError("Bases filter groups can nest up to 16 levels.")
         if isinstance(filters, str):
             node = expression(filters)
-            if sql := self.folder_predicate(node):
+            if sql := self.folder_predicate(node) or self.note_comparison(node):
                 return sql
             return f"base_test({self.slot(node)}, path)"
         if isinstance(filters, dict) and len(filters) == 1:

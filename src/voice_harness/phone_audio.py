@@ -20,6 +20,7 @@ INPUT_RATE = 16_000
 OUTPUT_RATE = 24_000
 OUTPUT_SAMPLES = OUTPUT_RATE // 50
 OUTPUT_BYTES = 2 * OUTPUT_SAMPLES
+TURN_LIMIT_WARNING_FRAMES = 8
 MAX_TALK_SAMPLES = 120 * INPUT_RATE
 MIC_STALL_SECONDS = 0.75
 MAX_REPLAY_CLIP = 120 * OUTPUT_RATE * 2
@@ -64,6 +65,7 @@ class PhoneAudio:
         self.address = address
         self.input = Queue(maxsize=300)
         self.output = Queue(maxsize=12)
+        self.warning_frames = deque(maxlen=TURN_LIMIT_WARNING_FRAMES)
         self.events = deque(maxlen=128)
         self.closed = Event()
         self.finished = Event()
@@ -184,6 +186,19 @@ class PhoneAudio:
         return AudioPlayback(settings, meter,
                              device_factory=lambda rate, stop: PhoneOutput(self, rate, stop, reply_id=self.reply_id))
 
+    def play_turn_limit_warning(self):
+        position = np.arange(TURN_LIMIT_WARNING_FRAMES * OUTPUT_SAMPLES)
+        ramp = np.minimum(position, len(position) - 1 - position) / (OUTPUT_RATE / 100)
+        samples = 4500 * np.minimum(1, ramp) * np.sin(2 * np.pi * 880 * position / OUTPUT_RATE)
+        pcm = samples.astype("<i2").tobytes()
+        self.warning_frames.extend(pcm[start:start + OUTPUT_BYTES] for start in range(0, len(pcm), OUTPUT_BYTES))
+
+    def read_output(self):
+        try:
+            return self.warning_frames.popleft()
+        except IndexError:
+            return self.output.get_nowait()
+
 
 class BrowserEchoControl:
     def clean(self, samples, _at):
@@ -202,7 +217,7 @@ class PushToTalk:
     def discard_buffered(self):
         pass
 
-    def capture(self, settings, stop, stage, accept, *, speech_started, reply_pending):
+    def capture(self, settings, stop, stage, accept, *, speech_started, reply_pending, after_limit=False):
         held = False
         samples = 0
         previous_meter = 0.0
@@ -231,7 +246,8 @@ class PushToTalk:
             if self.last_speech_at - previous_meter >= 0.1:
                 previous_meter = self.last_speech_at
                 self.meter(*output_levels((block.astype("<f4") / 32768).tobytes()))
-            accept(block, True)
+            if accept(block, True) is True:
+                return True
         return False
 
 

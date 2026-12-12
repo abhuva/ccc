@@ -7,7 +7,7 @@ from threading import Event
 from uuid import uuid4
 
 from .contracts import Message, MicrophoneDropout, TurnRequest, VoiceError
-from .dictation import capture_turn
+from .dictation import DictationLimit, capture_turn
 from .exchange import Exchange, receive_exchange
 from .telemetry import TurnTiming, online
 
@@ -19,11 +19,14 @@ class Turn(Exchange):
     draft: str = ""
     submitted: bool = False
     waited_for_delivery: bool = False
+    limit_reached: bool = False
+    after_limit: bool = False
 
 
 def run_call(microphone, open_recognizer, speaker, provider, state, settings, stop, stage, publish, ready,
              *, work=None, completed=lambda _message: None, continue_after_failure=False,
-             issue=lambda *_: None, record_reply=lambda _: nullcontext(), session=None, hands_free=False):
+             issue=lambda *_: None, record_reply=lambda _: nullcontext(), session=None, hands_free=False,
+             warn_turn_limit=lambda: None):
     """Own devices and turn order and obtain a recognizer for each utterance."""
     if not stop.is_set():
         stage("Opening microphone")
@@ -32,15 +35,16 @@ def run_call(microphone, open_recognizer, speaker, provider, state, settings, st
             ready()
             _conversation(microphone, open_recognizer, speaker, provider, state, settings, stop, stage,
                           publish, work, completed, telemetry, continue_after_failure, issue, record_reply, session,
-                          hands_free)
+                          hands_free, warn_turn_limit)
 
 
 def _conversation(microphone, open_recognizer, speaker, provider, state, settings, stop, stage,
                   publish, work, completed, telemetry, continue_after_failure, issue, record_reply, session,
-                   hands_free):
+                  hands_free, warn_turn_limit):
     closing = Event()
     capture_failed = Event()
     previous = None
+    max_bytes = getattr(provider, "voice_limit", None)
 
     class CallStop:
         def is_set(self):
@@ -58,6 +62,7 @@ def _conversation(microphone, open_recognizer, speaker, provider, state, setting
         def capture_started():
             nonlocal capturing
             capturing = True
+            turn.after_limit = False
             if work:
                 work.activity("dictation", True)
 
@@ -77,11 +82,13 @@ def _conversation(microphone, open_recognizer, speaker, provider, state, setting
             while not cancel.is_set():
                 capturing = False
                 turn.timing = TurnTiming() if telemetry is not None else None
+                limit = DictationLimit(max_bytes, warn_turn_limit) if max_bytes is not None else None
                 try:
                     text = capture_turn(microphone, recognize, settings, cancel, capture_stage, draft,
                                         capture_started=capture_started, speech_started=speech_started,
                                         reply_pending=lambda: not turn.reply_done.is_set(),
-                                        hands_free=hands_free, timing=turn.timing)
+                                        hands_free=hands_free, timing=turn.timing,
+                                        length_limit=limit, after_limit=turn.after_limit)
                 except MicrophoneDropout:
                     publish(Message(turn.id, "Marc", turn.draft, "Not sent · microphone dropout"))
                     turn.id, turn.draft = uuid4().hex, ""
@@ -90,6 +97,7 @@ def _conversation(microphone, open_recognizer, speaker, provider, state, setting
                     if work and capturing:
                         work.activity("dictation", False)
                 if text:
+                    turn.limit_reached = limit is not None and limit.reached
                     if not turn.reply_done.is_set():
                         turn.waited_for_delivery = True
                         stage("Draft ready · waiting for the earlier reply to settle")
@@ -119,10 +127,12 @@ def _conversation(microphone, open_recognizer, speaker, provider, state, setting
                 previous = pending
                 previous.submitted = True
                 publish(Message(previous.id, "Marc", text, "Sending"))
+                if previous.limit_reached:
+                    issue("Message limit reached", "Sending the captured text. Pause before starting another turn.")
                 stage(f"Waiting for {reply_label}" + (" · speak to interrupt" if settings.interrupt else ""))
                 if previous.waited_for_delivery:
                     microphone.discard_buffered()
-                pending = Turn()
+                pending = Turn(after_limit=previous.limit_reached)
                 incoming = microphone_worker.submit(collect, pending)
                 interrupt = pending.started if settings.interrupt else None
                 try:

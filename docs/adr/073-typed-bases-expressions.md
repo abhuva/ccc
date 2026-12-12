@@ -19,6 +19,10 @@ evaluation in the context of each row and its linked files.
 We kept Monitor and the CLI on one Python query engine. It parses and validates
 Bases expressions and evaluates their typed values through SQLite's read-only
 query connection. SQLite still selects, groups, sorts, and pages result rows.
+For simple note property equality filters, the compiler uses the indexed JSON
+to eliminate values that cannot match before calling the typed evaluator.
+Missing values and booleans can be compared in SQL. Potential links and
+matching raw text still go through typed evaluation.
 Linked properties and outgoing references use the same committed index snapshot.
 The crawler stores link fragments and embeds alongside the existing reverse
 link index. Queries resolve relative links against the approved folder.

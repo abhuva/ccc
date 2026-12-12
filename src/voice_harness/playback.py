@@ -56,7 +56,7 @@ class AudioPlayback:
                 if played is None:
                     stage("Finishing reply playback")
                 device.stop()
-                drained = True
+                drained = not stop.is_set()
         except (OSError, sd.PortAudioError):
             raise VoiceError("Could not play speech. Check the Windows output device.") from None
         finally:

@@ -29,7 +29,7 @@ class SpeechInput:
     def discard_buffered(self):
         self.device.discard_buffered()
 
-    def capture(self, settings, stop, stage, accept, *, speech_started, reply_pending):
+    def capture(self, settings, stop, stage, accept, *, speech_started, reply_pending, after_limit=False):
         self.last_speech_at = None
         recent = deque(maxlen=PRE_ROLL_FRAMES)
         activity = deque(maxlen=15)
@@ -86,6 +86,8 @@ class SpeechInput:
             malformed = len(samples) != FRAME_SAMPLES
             missing += int(malformed)
             if missing:
+                if after_limit:
+                    quiet = 0
                 if recording or candidate is not None:
                     # Measure loss on the media timeline so delayed batches do not count as a burst.
                     while recent_losses and recent_losses[0][0] <= frame_index - LOSS_WINDOW_FRAMES:
@@ -120,7 +122,7 @@ class SpeechInput:
                 self.meter(20 * math.log10(max(rms, 1e-5)),
                            20 * math.log10(max(np.max(np.abs(values)) / 32768, 1e-5)))
             block_reply = reply_pending()
-            if block_reply and not settings.interrupt:
+            if block_reply and not settings.interrupt and not after_limit:
                 reset_candidate()
                 continue
 
@@ -130,6 +132,11 @@ class SpeechInput:
             if active:
                 last_active = at + FRAME_SECONDS
             quiet = 0 if active else quiet + 1
+            if after_limit:
+                if quiet >= finish_frames:
+                    after_limit = False
+                    reset_candidate()
+                continue
 
             if not recording:
                 if candidate is None:

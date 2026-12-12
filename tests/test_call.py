@@ -107,6 +107,43 @@ class CallTests(unittest.TestCase):
         self.speaker.close.assert_not_called()
         self.assertIsNone(self.state.pending_delivery())
 
+    def test_limit_finishes_one_turn_and_requires_a_pause_for_the_next_capture(self):
+        warning = Mock()
+        next_capture = Event()
+        issues = Mock()
+        sent = []
+
+        def capture(_microphone, _recognizer, _settings, _stop, _stage, _draft, *,
+                    length_limit, after_limit, **_):
+            if after_limit:
+                next_capture.set()
+                self.assertTrue(self.stop.wait(2))
+                return ""
+            self.assertEqual(length_limit.max_bytes, 3800)
+            length_limit.warn()
+            length_limit.reached = True
+            return "Captured prefix"
+
+        def send(request, _stop):
+            self.assertIsNotNone(self.state.pending_delivery())
+            sent.append(request.text)
+            yield from reply_events(iter(("Fixture reply.",)), _stop)
+
+        def completed(message):
+            if message.speaker == "Hannah":
+                self.assertTrue(next_capture.wait(2))
+                self.stop.set()
+
+        provider = SimpleNamespace(voice_limit=3800, send=send)
+        with patch("voice_harness.call.capture_turn", side_effect=capture):
+            run_call(self.microphone, lambda *_: nullcontext(self.recognizer), None, provider, self.state,
+                     CallInput(), self.stop, Mock(), self.messages.append, Mock(),
+                     completed=completed, warn_turn_limit=warning, issue=issues, hands_free=True)
+
+        self.assertEqual(sent, ["Captured prefix"])
+        warning.assert_called_once_with()
+        self.assertEqual(issues.call_args.args[0], "Message limit reached")
+
     def test_large_mic_gap_preserves_the_draft_and_sends_it_on_the_same_turn(self):
         device, processor = Mock(), Mock()
         device.open.return_value = nullcontext()

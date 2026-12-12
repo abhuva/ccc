@@ -9,6 +9,16 @@ import numpy as np
 from .contracts import VoiceError
 
 
+def play_turn_limit_warning():
+    try:
+        import winsound
+
+        winsound.Beep(880, 160)
+    except (ImportError, RuntimeError):
+        # The recording stage still reports the warning when audio is unavailable.
+        pass
+
+
 class ReferencedOutput:
     def __init__(self, rate, reference, stop, *, first_audio=None):
         import sounddevice as sd

@@ -58,6 +58,18 @@ final class PhoneApi {
         return new Request.Builder().url(url).header("Origin", origin);
     }
 
+    String host() {
+        return base.host();
+    }
+
+    private String httpError(int code, String fallback) {
+        return switch (code) {
+            case 502, 503, 504 -> "The Voice Harness phone service at " + host()
+                    + " is unavailable (HTTP " + code + "). Check that it is running.";
+            default -> host() + " " + fallback + " (HTTP " + code + ").";
+        };
+    }
+
     private HttpUrl.Builder session(String id) {
         return base.newBuilder().addPathSegments("mobile/v1/session").addPathSegment(id);
     }
@@ -109,27 +121,28 @@ final class PhoneApi {
 
             @Override
             public void onFailure(Call ignored, IOException failure) {
-                deliver(new Result(null, "Could not reach the laptop. Check Tailscale and the phone link.", true));
+                deliver(new Result(null, "Could not reach " + host() + ". Check Tailscale and the phone link.", true));
             }
 
             @Override
             public void onResponse(Call ignored, Response response) {
+                int code = response.code();
                 try (response) {
                     ResponseBody body = response.body();
-                    int code = response.code();
                     if (code == 401 || code == 403) {
                         deliver(new Result(null, "Access denied. Connect to Tailscale with an approved login.", false));
                     } else if (code == 404) {
-                        deliver(new Result(null, "The laptop does not have this phone feature or conversation.", false));
+                        deliver(new Result(null, "The host does not have this phone feature or conversation.", false));
                     } else if (code == 413) {
                         deliver(new Result(null, "The message is too long to send.", false));
                     } else {
                         JSONObject data = new JSONObject(body == null ? "" : body.string());
                         deliver(response.isSuccessful() ? new Result(data, null, false)
-                                : new Result(null, data.optString("error", "The laptop rejected the request."), code >= 500));
+                                : new Result(null, data.optString("error", httpError(code, "rejected the request")),
+                                        code >= 500));
                     }
                 } catch (IOException | JSONException failure) {
-                    deliver(new Result(null, "The laptop did not return a readable response.", true));
+                    deliver(new Result(null, httpError(code, "returned an unreadable response"), true));
                 }
             }
         });

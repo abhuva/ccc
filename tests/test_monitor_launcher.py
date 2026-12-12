@@ -57,6 +57,36 @@ throw 'Fixture stops before launching a graphical window.'
         self.launch_to_fixture_setup(self.root, self.root)
         self.launch_to_fixture_setup(self.root, separate_state, "-Root", separate_state)
 
+    def test_phone_launcher_keeps_native_stderr_and_retries_only_failed_exits(self):
+        logs = self.fixture / "Phone logs"
+        logs.mkdir()
+        (self.root / "scripts" / "start.ps1").write_text(
+            """param($Root, $Assets, [switch]$Headless, [switch]$Phone, $PhoneOrigin, $PhoneIceAddress)
+$ErrorActionPreference = 'Stop'
+$marker = Join-Path $Root 'first-run'
+if (!(Test-Path -LiteralPath $marker)) {
+    Set-Content -LiteralPath $marker -Value 1
+    & $env:ComSpec /d /c 'echo first diagnostic 1>&2'
+    exit 17
+}
+& $env:ComSpec /d /c 'echo healthy diagnostic 1>&2'
+Write-Output 'Clean shutdown'
+""",
+            encoding="ascii",
+        )
+        completed = self.run_child([ENGINE, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
+                                    str(SCRIPTS / "start-phone-host.ps1"), "-Root", str(self.root),
+                                    "-Assets", str(self.root), "-Origin", "https://phone.example",
+                                    "-IceAddress", "100.64.0.10", "-LogDirectory", str(logs)])
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+        runs = (logs / "host-runs.log").read_text()
+        self.assertEqual(runs.count("Started host launcher"), 2)
+        self.assertIn("exited with code 17", runs)
+        self.assertIn("exited with code 0", runs)
+        self.assertIn("first diagnostic", (logs / "host.stderr.log.previous").read_text())
+        self.assertIn("healthy diagnostic", (logs / "host.stderr.log").read_text())
+        self.assertIn("Clean shutdown", (logs / "host.log").read_text())
+
     def test_interrupted_setup_runs_again_before_opening_the_window(self):
         binaries = self.root / "var" / "monitor-runtime" / "Scripts"
         binaries.mkdir(parents=True)

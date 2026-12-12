@@ -132,7 +132,7 @@ public final class HannahActivity extends Activity {
         if (pending != null) {
             api = new PhoneApi(pending.origin());
             session = pending.session();
-            noticeText = "Checking the previous send with the laptop…";
+            noticeText = "Checking the previous send with the host…";
         } else if (submissions.legacyPending()) {
             noticeText = "Previous send status unknown. Check the conversation before sending again.";
         }
@@ -370,7 +370,7 @@ public final class HannahActivity extends Activity {
                 titles.add(entry.optString("title"));
             }
             if (ids.isEmpty()) {
-                feedback("No saved conversations returned by the laptop.");
+                feedback("The host has no saved conversations.");
                 return;
             }
             feedback("");
@@ -443,7 +443,7 @@ public final class HannahActivity extends Activity {
             if (result.error() != null) {
                 feedback("Could not check the send receipt. Check the conversation and retry the same draft.");
             } else if (!settleSubmission(pending, result.body().optJSONObject("receipt"))) {
-                feedback("The laptop has no receipt yet. Send again to retry the same draft safely.");
+                feedback("The host has no receipt yet. Send again to retry the same draft safely.");
             }
         });
     }
@@ -516,7 +516,7 @@ public final class HannahActivity extends Activity {
             pendingCommand = false;
             if (result.error() == null) {
                 if (!settleSubmission(pending, result.body().optJSONObject("receipt"))) {
-                    feedback("The laptop did not return a send receipt. Check the conversation.");
+                    feedback("The host did not return a send receipt. Check the conversation.");
                 }
             } else {
                 feedback(result.uncertain() ? "Send status unknown. Check the conversation before sending again."
@@ -626,7 +626,7 @@ public final class HannahActivity extends Activity {
         host.setEnabled(canNavigate);
         audioControls.setEnabled(service != null);
         sessions.setEnabled(canNavigate && api != null);
-        setText(profile, connected ? view.optString("label") : api == null ? "" : "Private Tailscale host");
+        setText(profile, connected ? view.optString("label") : api == null ? "" : api.host());
         profile.setVisibility(profile.length() == 0 ? View.GONE : View.VISIBLE);
         send.setEnabled(idle && !submissions.legacyPending() && view.optBoolean("can_send"));
         discardPending.setVisibility(hasPendingSend && !pendingCommand ? View.VISIBLE : View.GONE);
@@ -651,7 +651,7 @@ public final class HannahActivity extends Activity {
         }
         String currentStage = startingAudio ? "Opening audio…" : usingAudio && audio != null ? audio.stage()
                 : connected ? view.optString("stage") : "";
-        if (currentStage.isEmpty() && connected && view.optBoolean("busy")) currentStage = "Laptop is busy";
+        if (currentStage.isEmpty() && connected && view.optBoolean("busy")) currentStage = "Host is busy";
         setText(stage, currentStage);
         String issue = usingAudio && audio != null ? audio.issue() : "";
         String review = connected ? view.optString("delivery_review") : "";
