@@ -151,7 +151,7 @@ class SessionControls(QWidget):
         self.enable(self.busy)
 
     def put(self, message):
-        self.transcript.put(message.id, message.speaker, message.origin, message.body, message.status)
+        self.transcript.put(message.id, message.speaker, message.origin, message.body, message.status, message.tool_call)
 
     def enable(self, busy):
         self.busy = busy

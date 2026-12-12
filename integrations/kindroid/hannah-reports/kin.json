@@ -1,0 +1,8 @@
+{
+  "kin": 1,
+  "name": "Hannah Reports",
+  "purpose": "Give Hannah selected, temporary Voice Harness observations and action receipts.",
+  "run": { "entry": "node main.js", "timeout": "30s" },
+  "grants": ["inbound:reports"],
+  "triggers": [{ "on": "inbound", "via": "webhook", "id": "reports", "wait": true }]
+}

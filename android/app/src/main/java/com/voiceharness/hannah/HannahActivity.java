@@ -718,7 +718,20 @@ public final class HannahActivity extends Activity {
             background.setCornerRadius(dp(12));
             bubble.setBackground(background);
             bubble.addView(text(message.speaker(), 13, ACCENT));
-            bubble.addView(text(message.body(), 16, INK));
+            if (!message.body().isEmpty()) bubble.addView(text(message.body(), 16, INK));
+            if (!message.toolCall().isEmpty()) {
+                TextView pill = text("tool-call", 13, ACCENT);
+                GradientDrawable border = new GradientDrawable();
+                border.setCornerRadius(dp(18));
+                border.setStroke(dp(1), ACCENT);
+                pill.setBackground(border);
+                pill.setPadding(dp(10), dp(4), dp(10), dp(4));
+                pill.setFocusable(true);
+                pill.setTooltipText(message.toolCall());
+                pill.setOnClickListener(v -> new AlertDialog.Builder(HannahActivity.this)
+                        .setTitle("Tool call").setMessage(message.toolCall()).setPositiveButton("Done", null).show());
+                bubble.addView(pill, new LinearLayout.LayoutParams(-2, -2));
+            }
             if (!message.status().isEmpty()) bubble.addView(text(message.status(), 12, MUTED));
             container.addView(bubble, new LinearLayout.LayoutParams(-1, -2));
             return container;

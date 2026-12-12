@@ -84,3 +84,4 @@ reviewed: 2026-12-02
 | [ADR-075 Keep Hannah Tasks in a local store](075-local-hannah-tasks.md) | Accepted |
 | [ADR-076 Keep Hannah alarm schedules on the phone](076-phone-owned-hannah-alarms.md) | Accepted |
 | [ADR-077 Route Nextcloud OCR to Office PC](077-route-ocr-to-office-pc.md) | Accepted |
+| [ADR-079 Execute live Kindroid intents locally](079-local-kindroid-intents.md) | Accepted |

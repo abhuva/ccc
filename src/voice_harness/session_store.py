@@ -8,6 +8,7 @@ from time import time
 from uuid import uuid4
 
 from .contracts import Message, VoiceError
+from .kindroid_actions import display_parts
 from .session_profiles import DEFAULT_KINDROID, ModelProfile, SessionConfig, profile_name
 
 
@@ -69,8 +70,19 @@ class SessionStore:
                 db.execute("CREATE TABLE kindroid_history_cursor (session_id TEXT NOT NULL REFERENCES session,"
                            " destination TEXT NOT NULL, timestamp INTEGER NOT NULL, PRIMARY KEY(session_id, destination))")
                 db.execute("PRAGMA user_version = 3")
-            elif version != 3:
+                version = 3
+            if version == 3:
+                db.execute("CREATE TABLE IF NOT EXISTS tool_receipt (turn_id TEXT PRIMARY KEY REFERENCES turn(id),"
+                           " request_id TEXT UNIQUE NOT NULL, program TEXT NOT NULL, outcome TEXT NOT NULL,"
+                           " body TEXT NOT NULL, updated REAL NOT NULL)")
+                db.execute("PRAGMA user_version = 4")
+                version = 4
+            if version == 4:
+                db.execute("ALTER TABLE turn ADD COLUMN tool_call TEXT NOT NULL DEFAULT ''")
+                db.execute("PRAGMA user_version = 5")
+            elif version != 5:
                 raise VoiceError("The session database requires a different version of Voice Harness.")
+            db.execute("UPDATE tool_receipt SET outcome = 'uncertain' WHERE outcome = 'sending'")
             db.execute("UPDATE turn SET status = 'interrupted' WHERE status = 'pending'")
             db.executemany("UPDATE turn SET status = 'uncertain' WHERE id = ? AND status IN ('interrupted', 'uncertain')"
                            " AND delivery_confirmed = 0",
@@ -289,14 +301,29 @@ class SessionStore:
 
     def settle(self, ident, status, reply=None):
         with self.connect() as db:
-            db.execute("UPDATE turn SET status = ?, reply_id = ?, speaker = ?, reply = ?"
+            db.execute("UPDATE turn SET status = ?, reply_id = ?, speaker = ?, reply = ?, tool_call = ?"
                        " WHERE id = ? AND status = 'pending'",
                        (status, reply.id if reply else None, reply.speaker if reply else None,
-                        reply.body if reply else None, ident))
+                        reply.body if reply else None, reply.tool_call if reply else "", ident))
+
+    def claim_tool(self, turn, destination, request, program):
+        with self.connect() as db:
+            return db.execute(
+                "INSERT INTO tool_receipt SELECT id, ?, ?, 'sending', ?, ? FROM turn"
+                " WHERE id = ? AND destination_ref = ? AND status = 'complete' AND delivery_confirmed = 1"
+                " ON CONFLICT(turn_id) DO NOTHING",
+                (request, program, f"{program} unconfirmed. Check before repeating. Request {request}.",
+                 time(), turn, destination)).rowcount == 1
+
+    def finish_tool(self, turn, outcome, text):
+        with self.connect() as db:
+            db.execute("UPDATE tool_receipt SET outcome = ?, body = ?, updated = ?"
+                       " WHERE turn_id = ? AND outcome = 'sending'", (outcome, text, time(), turn))
+        return Message("tool-" + turn, "System", text, origin="Voice Harness")
 
     def history(self, ident):
         with self.connect() as db:
-            rows = db.execute("SELECT text, reply FROM turn WHERE session_id = ? AND status = 'complete'"
+            rows = db.execute("SELECT text, reply FROM turn WHERE session_id = ? AND status = 'complete' AND reply <> ''"
                               " ORDER BY seq DESC LIMIT 8", (ident,)).fetchall()
         return tuple((row["text"], row["reply"]) for row in reversed(rows))
 
@@ -312,21 +339,23 @@ class SessionStore:
             db.execute("BEGIN IMMEDIATE")
             candidates = {}
             for turn in db.execute(
-                "SELECT id, text, reply_id, reply, transcript_time FROM turn WHERE session_id = ?"
+                "SELECT id, text, reply_id, reply, tool_call, transcript_time FROM turn WHERE session_id = ?"
                 " AND delivery_confirmed = 1 AND (destination_ref = ? OR"
                 " (destination_ref IS NULL AND config = ?)) ORDER BY seq DESC LIMIT 100",
                 (session.id, destination, encode(session.config.encode())),
             ):
-                candidates.setdefault(("Marc", turn["text"].strip()), []).append((turn["id"], turn["transcript_time"]))
-                if turn["reply_id"] and turn["reply"]:
-                    candidates.setdefault(("Hannah", turn["reply"].strip()), []).append(
+                candidates.setdefault(("Marc", turn["text"].strip(), ""), []).append((turn["id"], turn["transcript_time"]))
+                if turn["reply_id"]:
+                    text, details = display_parts(turn["reply"])
+                    candidates.setdefault(("Hannah", text.strip(), turn["tool_call"] or details), []).append(
                         (turn["reply_id"], turn["transcript_time"]))
             matched = {row[0] for row in db.execute(
                 "SELECT local_id FROM kindroid_history WHERE session_id = ? AND local_id IS NOT NULL", (session.id,))}
             for message in page.messages:
                 local_id = None
                 if message.source in ("API", "?"):
-                    matches = candidates.get((message.speaker, message.body.strip()), ())
+                    text, details = display_parts(message.body) if message.speaker == "Hannah" else (message.body, "")
+                    matches = candidates.get((message.speaker, text.strip(), details), ())
                     nearby = ((abs(timestamp - message.timestamp), ident) for ident, timestamp in matches
                               if ident not in matched and abs(timestamp - message.timestamp) <= 300_000)
                     _, local_id = min(nearby, key=lambda match: match[0], default=(None, None))
@@ -376,13 +405,14 @@ class SessionStore:
             "WITH local_page AS (SELECT current.seq AS cursor, current.seq AS position,"
             " current.transcript_time, current.id, current.text,"
             " current.config, current.status, current.input_mode, current.reply_id, current.speaker, current.reply,"
-            " current.delivery_confirmed, NULL AS source, (SELECT previous.config FROM turn AS previous"
+            " current.tool_call, current.delivery_confirmed, NULL AS source, (SELECT body FROM tool_receipt"
+            " WHERE turn_id = current.id) AS receipt, (SELECT previous.config FROM turn AS previous"
             " WHERE previous.session_id = current.session_id AND previous.seq < current.seq"
             " ORDER BY previous.seq DESC LIMIT 1) AS previous_config FROM turn AS current"
             " WHERE session_id = ? AND (? IS NULL OR (transcript_time, seq, seq) < (?, ?, ?))"
             " ORDER BY transcript_time DESC, seq DESC LIMIT ?),"
             " imported_page AS (SELECT -seq, seq, timestamp, 'kindroid-history-' || seq, body,"
-            " NULL, NULL, NULL, NULL, speaker, NULL, 0, source, NULL FROM kindroid_history"
+            " NULL, NULL, NULL, NULL, speaker, NULL, NULL, 0, source, NULL, NULL FROM kindroid_history"
             " WHERE session_id = ? AND local_id IS NULL AND (? IS NULL OR (timestamp, seq, -seq) < (?, ?, ?))"
             " ORDER BY timestamp DESC, seq DESC LIMIT ?)"
             " SELECT * FROM local_page UNION ALL SELECT * FROM imported_page"
@@ -393,7 +423,9 @@ class SessionStore:
             if row["source"] is not None:
                 origin = {"API": "Kindroid API", "TK": "Kindroid text", "VK": "Kindroid voice"}.get(
                     row["source"], "Kindroid")
-                turns.append(Message(row["id"], row["speaker"], row["text"], origin=origin))
+                text, details = display_parts(row["text"]) if row["speaker"] == "Hannah" else (row["text"], "")
+                if text or details:
+                    turns.append(Message(row["id"], row["speaker"], text, origin=origin, tool_call=details))
                 continue
             mode = "Voice" if row["input_mode"] == "voice" else "Typed"
             status = {"complete": "", "pending": "Sending", "uncertain": "Delivery unconfirmed", "checked": "Delivery checked",
@@ -406,13 +438,23 @@ class SessionStore:
                 label = f"Profile changed to {label}"
             turns.append(Message(row["id"], "Marc", row["text"], " · ".join(filter(None, (mode, label, status)))))
             if row["reply_id"]:
-                turns.append(Message(row["reply_id"], row["speaker"], row["reply"]))
+                body, details = display_parts(row["reply"]) if row["speaker"] == "Hannah" else (row["reply"], "")
+                details = row["tool_call"] or details
+                if body or details:
+                    turns.append(Message(row["reply_id"], row["speaker"], body, tool_call=details))
+            if row["receipt"]:
+                turns.append(Message("tool-" + row["id"], "System", row["receipt"], origin="Voice Harness"))
         return tuple(turns), rows[limit - 1]["cursor"] if len(rows) > limit else None
 
     @staticmethod
     def _latest_reply(db, ident):
-        return db.execute("SELECT reply_id, reply FROM turn WHERE session_id = ? AND reply IS NOT NULL"
-                          " ORDER BY seq DESC LIMIT 1", (ident,)).fetchone()
+        row = db.execute("SELECT reply_id, speaker, reply FROM turn WHERE session_id = ?"
+                         " AND (reply IS NOT NULL OR status = 'complete') ORDER BY seq DESC LIMIT 1",
+                         (ident,)).fetchone()
+        if row and row["speaker"] == "Hannah":
+            text, _ = display_parts(row["reply"])
+            return {"reply_id": row["reply_id"], "reply": text} if text else None
+        return row if row and row["reply"] else None
 
     def latest_reply(self, ident):
         with self.connect() as db:
