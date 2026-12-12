@@ -44,13 +44,18 @@ class PhoneCaptureTests(unittest.TestCase):
     def test_push_to_talk_finishes_when_dictation_reaches_its_limit(self):
         audio = PhoneAudio("ptt")
         microphone = audio.microphone(lambda *_: None)
-        with microphone.open():
+        stop = Event()
+        with microphone.open(), ThreadPoolExecutor(1) as pool:
             audio.feed("press")
             audio.feed(bytes(2 * FRAME_SAMPLES))
-            audio.feed(None)
-            self.assertTrue(microphone.capture(CallInput(), Event(), lambda *_: None,
-                                               lambda *_: True, speech_started=lambda _: None,
-                                               reply_pending=lambda: False))
+            capture = pool.submit(microphone.capture, CallInput(), stop, lambda *_: None,
+                                  lambda *_: True, speech_started=lambda _: None,
+                                  reply_pending=lambda: False)
+            try:
+                self.assertTrue(capture.result(timeout=2))
+            finally:
+                audio.feed("release")
+                stop.set()
 
     def test_hands_free_preserves_received_audio_across_loss(self):
         voice = np.full(FRAME_SAMPLES, 4000, dtype="<i2").tobytes()

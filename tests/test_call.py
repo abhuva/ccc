@@ -115,6 +115,7 @@ class CallTests(unittest.TestCase):
 
         def capture(_microphone, _recognizer, _settings, _stop, _stage, _draft, *,
                     length_limit, after_limit, **_):
+            self.assertFalse(length_limit.reached)
             if after_limit:
                 next_capture.set()
                 self.assertTrue(self.stop.wait(2))
