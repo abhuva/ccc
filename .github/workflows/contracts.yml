@@ -91,18 +91,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - name: Use JDK 17 for Gradle and the Android tools
-        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
-        with:
-          distribution: temurin
-          java-version: '17'
-      - name: Compile both clients and the alarm fixture
-        run: bash gradlew --no-daemon :app:assembleDebug :alarms:assembleDebug :alarms:assembleDebugAndroidTest
+      - name: Compile both clients and the alarm fixture with JDK 17
+        run: JAVA_HOME="$JAVA_HOME_17_X64" bash gradlew --no-daemon :app:assembleDebug :alarms:assembleDebug :alarms:assembleDebugAndroidTest
       - name: Run the alarm fixture on a disposable emulator
         run: |
-          export PATH="$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
           sudo setfacl -m "u:$(id -un):rw" /dev/kvm
-          sdkmanager "system-images;android-35;google_apis;x86_64"
+          sdkmanager "emulator" "system-images;android-35;google_apis;x86_64"
           echo no | avdmanager create avd -n fixture -k "system-images;android-35;google_apis;x86_64"
           emulator -avd fixture -no-window -no-audio -no-snapshot -wipe-data -gpu swiftshader_indirect &
           trap 'adb -e emu kill || true' EXIT
