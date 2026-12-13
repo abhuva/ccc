@@ -69,10 +69,10 @@ class ActionFilter:
 
     def finish(self, *, allow_actions=True):
         raw = "".join(self.raw)
-        prefix, tag, tail = raw.partition(OPEN)
+        _, tag, tail = raw.partition(OPEN)
         if not tag:
             return self.pending, None
-        payload, end, suffix = tail.partition(CLOSE)
+        payload, end, _ = tail.partition(CLOSE)
         invalid = ToolIntent("", {})
         if not end or len(payload) > 16_000 or raw.count(OPEN) != 1 or raw.count(CLOSE) != 1:
             return self.pending if not self.inside else "", invalid
@@ -82,12 +82,7 @@ class ActionFilter:
                     and data["type"] == "program" and isinstance(data["program"], str)
                     and isinstance(data["input"], dict)):
                 details = call_details(data)
-                # Inline and quoted examples remain inspectable without an executable name.
-                if (not allow_actions or (prefix.strip() and suffix.strip())
-                        or (prefix.strip() and not prefix.endswith("\n"))
-                        or (suffix.strip() and not suffix.startswith(("\n", "\r\n")))
-                        or "```" in prefix or "~~~" in prefix
-                        or prefix.rstrip().endswith((":", "“", '"', "'"))):
+                if not allow_actions:
                     return self.pending, ToolIntent("", {}, details)
                 return self.pending, ToolIntent(data["program"], data["input"], details)
         except (ValueError, RecursionError):
