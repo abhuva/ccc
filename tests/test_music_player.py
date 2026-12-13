@@ -4,10 +4,24 @@ import sys
 from tempfile import TemporaryDirectory
 from time import monotonic, sleep
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from voice_harness.contracts import VoiceError
 from voice_harness.music_player import MusicPlayer
+
+
+class StartupTests(unittest.TestCase):
+    def test_client_distinguishes_a_failed_launch_from_a_slow_service(self):
+        from voice_harness.service_client import ServiceClient, LocalServiceUnavailable
+        for code, message in ((17, "exit code 17"), (None, "starting")):
+            with self.subTest(code=code), patch("voice_harness.service_client.local_exchange",
+                                                side_effect=LocalServiceUnavailable), \
+                    patch("voice_harness.service_client.monotonic", side_effect=[0, 2]):
+                client = ServiceClient(Path.cwd(), "fixture", Mock())
+                client.process = Mock()
+                client.process.poll.return_value = code
+                with self.assertRaisesRegex(VoiceError, message):
+                    client.request("snapshot")
 
 
 @unittest.skipUnless(sys.platform == "win32", "Verify the detached Windows service")

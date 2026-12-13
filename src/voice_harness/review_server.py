@@ -7,6 +7,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from ipaddress import IPv4Address, IPv4Network
 import json
 import os
+import subprocess
 from pathlib import Path
 from threading import Event, Lock, Thread
 from time import sleep
@@ -39,16 +40,29 @@ class ReviewWorker:
         self.lock = Lock()
         self.active = None
         self.terminal = None
+        self.unavailable = set()
         for path in self.directory.glob("*.json"):
-            receipt = json.loads(path.read_bytes())
-            if receipt["state"] in ACTIVE:
-                self.save(receipt, state="interrupted", stage="interrupted", error="Office review worker restarted.")
+            try:
+                receipt = json.loads(path.read_bytes())
+                if (lineage(receipt["scope"])["job_id"] != path.stem or receipt["node"] != self.node
+                        or receipt["state"] not in ACTIVE | {"completed", "failed", "cancelled", "interrupted"}
+                        or "digest" not in receipt or not receipt.get("owner")):
+                    raise ValueError
+                if receipt["state"] in ACTIVE:
+                    self.save(receipt, state="interrupted", stage="interrupted", error="Office review worker restarted.")
+            except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError):
+                self.unavailable.add(path.stem)
 
-    def load(self, ident):
+    def load(self, ident, owner):
         if not JOB_ID.fullmatch(ident):
             raise KeyError(ident)
         path = self.directory / (ident + ".json")
-        return json.loads(path.read_bytes()) if path.is_file() else None
+        if ident in self.unavailable:
+            raise OSError("Unrecoverable review receipt. Inspect local storage.")
+        receipt = json.loads(path.read_bytes()) if path.is_file() else None
+        if receipt is not None and receipt.get("owner") != owner:
+            raise KeyError(ident)
+        return receipt
 
     def save(self, receipt, **changes):
         receipt.update(changes)
@@ -63,19 +77,20 @@ class ReviewWorker:
     def status(self):
         with self.lock:
             return {"node": self.node, "capability": CAPABILITY, "busy": self.active is not None,
+                    "unavailable": len(self.unavailable), "saving": self.terminal is not None,
                     "pi": PI_VERSION, "model": MODEL_FILE}
 
     @staticmethod
     def public(receipt):
-        return {key: value for key, value in receipt.items() if key != "digest"}
+        return {key: value for key, value in receipt.items() if key not in ("digest", "owner")}
 
-    def submit(self, body):
+    def submit(self, body, *, owner="local"):
         body = submission(body)
         scope, request = body["scope"], body["input"]
         digest = sha256(encode(body)).hexdigest()
         ident = scope["job_id"]
         with self.lock:
-            existing = self.load(ident)
+            existing = self.load(ident, owner)
             if existing is not None:
                 cancelled_before_start = existing["digest"] is None and existing["scope"] == scope
                 if existing["digest"] != digest and not cancelled_before_start:
@@ -83,7 +98,7 @@ class ReviewWorker:
                 return self.public(existing)
             if self.active is not None:
                 raise ReviewBusy
-            receipt = {"node": self.node, "scope": scope, "digest": digest,
+            receipt = {"node": self.node, "owner": owner, "scope": scope, "digest": digest,
                        "state": "running", "stage": "checking_capacity"}
             self.save(receipt)
             stop = Event()
@@ -117,6 +132,7 @@ class ReviewWorker:
                 state = "cancelled"
             receipt.update(state=state, stage=state, error=error, result=result if state == "completed" else None)
             self.terminal = receipt
+        delay = .25
         while True:
             try:
                 with self.lock:
@@ -125,23 +141,24 @@ class ReviewWorker:
                     self.active = None
                 return
             except OSError:
-                sleep(0.25)
+                sleep(delay)
+                delay = min(5, delay * 2)
 
-    def inspect(self, ident):
+    def inspect(self, ident, *, owner="local"):
         with self.lock:
-            receipt = self.load(ident)
+            receipt = self.load(ident, owner)
             if receipt is None:
                 raise KeyError(ident)
             return self.public(receipt)
 
-    def cancel(self, ident, scope):
+    def cancel(self, ident, scope, *, owner="local"):
         if lineage(scope)["job_id"] != ident:
             raise ValueError("Cancellation must identify its job.")
         with self.lock:
-            receipt = self.load(ident)
+            receipt = self.load(ident, owner)
             if receipt is None:
                 # A delayed submission can arrive after cancellation across separate HTTP connections.
-                receipt = {"node": self.node, "scope": scope, "digest": None}
+                receipt = {"node": self.node, "owner": owner, "scope": scope, "digest": None}
                 self.save(receipt, state="cancelled", stage="cancelled")
             elif receipt["scope"] != scope:
                 raise ValueError("Cancellation scope does not match the job.")
@@ -199,13 +216,13 @@ class ReviewHandler(BaseHTTPRequestHandler):
                 return self.send_json(200, worker.status())
             jobs = PREFIX + "/jobs"
             if self.command == "POST" and self.path == jobs:
-                return self.send_json(200, worker.submit(self.read_json()))
+                return self.send_json(200, worker.submit(self.read_json(), owner=self.client_address[0]))
             if self.path.startswith(jobs + "/"):
                 ident = self.path.removeprefix(jobs + "/")
                 if self.command == "GET":
-                    return self.send_json(200, worker.inspect(ident))
+                    return self.send_json(200, worker.inspect(ident, owner=self.client_address[0]))
                 if self.command == "DELETE" and JOB_ID.fullmatch(ident):
-                    return self.send_json(200, worker.cancel(ident, self.read_json()))
+                    return self.send_json(200, worker.cancel(ident, self.read_json(), owner=self.client_address[0]))
         except ReviewBusy:
             return self.send_json(409, {})
         except KeyError:
@@ -233,6 +250,11 @@ def main():
         parser.error("The worker key must be 64 lowercase hex characters.")
     if args.bind.startswith("127.") and any(not IPv4Address(client).is_loopback for client in args.client):
         parser.error("A loopback worker can serve only loopback callers.")
+    if not IPv4Address(args.bind).is_loopback:
+        status = json.loads(subprocess.check_output(["tailscale", "status", "--json"], timeout=8))
+        enrolled = {ip for peer in status["Peer"].values() for ip in peer.get("TailscaleIPs", [])}
+        if args.bind not in status["Self"]["TailscaleIPs"] or not set(args.client) <= enrolled:
+            parser.error("Choose this machine's Tailnet address and enrolled client addresses.")
     with ThreadingHTTPServer((args.bind, args.port), ReviewHandler) as server:
         server.clients, server.authorization = frozenset(args.client), ("Bearer " + key).encode("ascii")
         server.worker = ReviewWorker(args.install_root / "jobs", str(args.node), PiRuntime(args.install_root))

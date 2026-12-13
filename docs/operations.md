@@ -2,10 +2,84 @@
 kind: guide
 scope: windows-voice
 status: current
-reviewed: 2026-12-02
+reviewed: 2026-12-13
 ---
 
 # Setup and operation
+
+## Upgrade and verification
+
+Stop the host and finish active conversions before upgrading. Update the
+host, Monitor, phone clients and workers together. Close older editors and
+inbox runners on the same checkout first. New builds use OS file locks in
+the private `~/.voice-harness-document-locks` directory under the user's home
+folder. Older builds use separate locks in temporary directories or Qt lock files.
+
+A draft and Call refer to the displayed session configuration. If it changes,
+review the destination before continuing. Reload the browser phone page
+after an upgrade. Existing Android drafts with an unresolved send need a
+receipt check under the original Tailscale login. If no receipt is available,
+check the original conversation before releasing the draft. Custom mobile
+clients must send the session revision and a 32-character lowercase hexadecimal
+submission ID in the submissions path or the legacy send body (`submission`).
+A repeated ID must have the same owner, session and text.
+
+Monitor keeps the pending ID and a digest of the draft in tab session storage.
+Retry the same draft there to recover its receipt. Closing the window can lose
+that client state. Check the conversation before starting a new submission.
+For an uncertain delivery, compare the displayed turn identifier and the
+provider history before choosing **I checked delivery**. A stale acknowledgement
+leaves the next claim untouched. A Kindroid rate limit applies across restarts
+and checkouts sharing the installed bundle. Never delete its cooldown database
+to bypass the wait.
+
+### Offline verification on Windows
+
+Run targeted fixtures first, then the complete offline selection. Substitute the
+shared assets folder in a linked worktree. The full command needs the Monitor
+and phone dependencies, Node and Git. Each child has its own output files and
+a timeout of at most 60 seconds. Use the group and log location printed by the
+runner to diagnose a failure. Only the installed-model module may skip entirely.
+
+```powershell
+.\scripts\test.ps1 -Assets .\var -Pattern test_sessions.py
+.\scripts\test.ps1 -Assets .\var -Python .\var\monitor-runtime\Scripts\python.exe -Pattern test_workspace.py -RequireBrowser -ShardCount 5 -Shard 1
+.\scripts\test-all.ps1 -Assets .\var
+```
+
+Run workspace groups 1 through 5 when checking the whole panel suite.
+The full command also splits Codex into three groups. Model, GPU, actual
+device and cross-machine acceptance remain separate. Use disposable fixtures.
+Live Kindroid traffic requires Marc's approval for the specific reads and
+mutations in a disposable conversation.
+
+### Private state and remote stops
+
+Use the installed Python package from the checkout root. Run
+`python -m voice_harness.maintenance` to inventory selected local stores by
+file count, bytes and oldest modification time. The report includes distinct
+work artifact references, graph snapshot count and outstanding stop tickets.
+It omits transcript, audio and file contents. Treat identifiers as private.
+Keep the checkout, runtime and backups on a private volume. The host protects
+the state and session database files and existing SQLite sidecars individually.
+The task directory, artifact copies and graph store have private permissions.
+Check the parent volume and newly created sidecars when sharing an installation.
+
+A **stop unconfirmed** record means the worker may still be running. Compare
+the node and full ticket against the worker's activity and logs. Only after
+verifying it ended, use `python -m voice_harness.maintenance --checked-stop NODE CHILD`.
+This records the operator check without contacting the worker, retrying work
+or clearing any delivery claim.
+
+For a large graph store, close Monitor and wait for indexing to finish. Use
+`python -m voice_harness.maintenance --archive-graph-keep 20` to keep the 20 most
+recently used snapshots in the live database. The command first backs up the
+database under `var/code-graph/archives` and verifies the copy. It clears cached
+parser results so the next build may be slower. SQLite can reuse freed pages.
+Move verified archives to private storage according to your retention needs.
+This operation leaves task results, inbox archives, submitted turns, work
+artifacts and unresolved receipts intact. Keep them while needed for recovery
+or as evidence. There is no automatic expiration of that material.
 
 ## Windows bundle
 
@@ -428,8 +502,9 @@ and choose **Index commit**. The first index reads committed Python files under
 `src/voice_harness` and `tests` in the Monitor checkout. Subsequent commits
 reuse parser results for unchanged Git blobs. The worker reports its stage and
 supports cancellation until it starts publishing the snapshot. Closing the
-panel leaves the build with Monitor. After a restart, the panel shows the
-last build outcome or the stage and progress at which it was interrupted.
+panel or Monitor leaves the build running in the workspace service. Reopen
+the panel to check progress. If the service itself stops, check the last
+saved stage before starting another build.
 
 The **Modules** view draws the committed import graph on one canvas. Drag to
 pan, scroll or use the zoom buttons, and choose **Fit** to see the full view.
@@ -439,8 +514,8 @@ The source excerpt shows the indexed commit and highlights the relevant line.
 For a Python file in the Monitor checkout, select it in **File Explorer**
 and choose **Show in code graph** to focus it in the selected snapshot.
 
-**Findings** includes import cycles, direct imports across the checked core
-boundary, and files the parser skipped or could not parse. **Caller candidates**
+**Findings** includes import cycles, direct and transitive violations of the
+checked core boundary, and files the parser skipped or could not parse. **Caller candidates**
 lists private functions with no indexed callers. Review candidates in context.
 Dynamic dispatch, framework callbacks, and calls from outside the indexed
 Python packages can be absent, and receiver-based inferred calls are labeled
@@ -455,8 +530,11 @@ python -m voice_harness.code_graph HEAD
 python -m voice_harness.code_graph --check HEAD
 ```
 
-`--check` returns 1 for a direct core import violation when core coverage is
-complete, and 2 when core coverage is incomplete or the check cannot run. The
+`--check` returns 1 for an import cycle or core boundary violation when core
+coverage is complete, and 2 when core coverage is incomplete or the check cannot run.
+The check follows imports through helpers and package initializers. Skipped
+or unparseable dependencies of core modules make coverage incomplete.
+Rebuild the index to use the updated dependency rules. The
 index and its saved layouts live under the checkout's ignored
 `var/code-graph` directory. Indexing reads local Git objects and excludes
 staged changes, working-copy changes, and untracked files.
@@ -511,7 +589,11 @@ outputs. **HTML source** shows the generated file as text below its preview.
 The full exports for the most recent run are saved under `var/ocr` in the
 Monitor checkout. Large exports show the first 8 MiB in the panel. Copy
 exports out of this folder if you want to keep them across OCR runs.
-Closing Monitor during OCR ends the run and retains its interruption status.
+Closing Monitor leaves OCR running. Reopen OCR for progress or cancellation.
+The same local service owns Code Graph builds and Supernote imports. It exits
+after 60 idle seconds without requests. After changing the Office route,
+reopen Monitor and select the file again. The service rechecks the route
+before starting each conversion. An active conversion keeps its original route.
 
 ### Run OCR on Office PC
 
@@ -632,7 +714,10 @@ Hermes profile.
 
 Voice Harness saves prompts, replies, and run receipts in the ignored
 `var/hermes-chat.json` file. A private `var/hermes-run-receipt.json` records
-the current run ID so it can be recovered if the transcript save fails.
+the current run ID or a rejection so the host can recover if the transcript
+save fails. The host retries saving a rejection locally without sending the
+prompt again. During shutdown it allows up to nine seconds for a pending
+submission receipt.
 One submission can be pending at a time. Closing Monitor leaves the host
 tracking the run. Reopen **Hermes Chat** to see it, use **Check run** to refresh
 its status, or **Stop run** to request cancellation.
@@ -806,7 +891,10 @@ or add its shortcut from **Navigation**.
 - In **Worktrees**, review the checkout, branch, status, last activity, and
   estimated file size. Use **Open folder** to inspect a checkout in Windows
   Explorer. **Refresh** checks Git again. An unmatched entry is a path under
-  the managed worktree directory with no known session record.
+  the managed worktree directory with no known session record. If saved session
+  metadata is unreadable, restore the damaged metadata and restart the Codex
+  service before removing worktrees. Other healthy sessions remain available
+  for conversation maintenance.
 - Use **Remove worktree** for one eligible checkout or **Review cleanup** to
   preview eligible checkouts in the current filtered list. The service
   rechecks ownership, session activity, and Git state at removal time. A
@@ -1887,7 +1975,15 @@ and sends it only to that HTTPS origin. Commit the two app files. With Kindroid'
 for you** in Kindroid Web, review the grants, and supply the App token for
 the `tasks-token` secret. Attach the App only to the intended Kin, with
 one-on-one chat enabled. Keep keys and tokens out of the committed files.
-If the App cannot confirm a write, check the task list in Monitor before
+Update both the Hannah Tasks bridge and Kindroid App definition. Find the task
+before updating it and send the returned revision. A stale revision requires a
+fresh lookup. Title searches show open tasks only. To refresh or reopen a
+completed task, pass its exact ID to `find_tasks`. This returns the current
+status and revision without task details.
+The Tasks and Alarms bridges limit each listener to 16 concurrent
+handlers and 120 public or 600 private arrivals per minute. Excess connections
+close before processing. Keep the public routes opt-in and protect them at the
+reverse proxy. If the App cannot confirm a write, check the task list in Monitor before
 retrying. An App token rejection is reported separately from a network failure.
 [Kindroid Apps](https://kindroid.ai/v2/docs/kindroid-apps/) ·
 [Coding-tool guide](https://downloads.kinusercontent.com/workshop/GUIDE.md)
@@ -1988,7 +2084,13 @@ completed stays attached for review. An unconfirmed stop appears
 under **Needs you** with a link to the session. If a host restart interrupts an
 attempt, check the last progress note and any saved session before requesting
 another run. Completed Codex results remain readable after worktree cleanup.
-Changing a rule applies to jobs selected after the change. The headless host
+Changing a queued task or its execution rules invalidates manual Run approval.
+Review **Needs you** and request Run again. This also applies to legacy queued
+requests without a revision. One independent Office review can run alongside
+planning or a patch. An authorized patch consumes one signed-in Codex dispatch.
+Explicit host budgets still apply. If the final answer is truncated, inspect
+the saved session before accepting it. Check an unconfirmed Office stop on
+the worker before retrying. The headless host
 keeps working while Monitor is closed.
 
 ### Task verification
@@ -2059,6 +2161,13 @@ user account independently of the SSH session, for example with a scheduled
 task triggered at sign-in. The caller's ignored `var/pi-review/client.json`
 holds `origin` (`http://<office-ip>:18773`), `node` (the same UUID), and
 `key_file` (the caller's private key filename relative to that configuration).
+
+For non-loopback operation the worker checks the configured addresses against
+local Tailscale status on startup. A receipt belongs to the enrolled source
+address that created it. Review damaged or older ownerless receipts on Office
+PC. Keep the evidence and restore a verified record under the original identity
+before restarting. Never recreate the job to recover an unknown outcome.
+A failed terminal write keeps the slot occupied while saving retries back off.
 
 The worker runs one review at a time with a four-minute deadline and a 32K
 model context. It checks for at least 4,608 MiB available RAM and 11,136 MiB

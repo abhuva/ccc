@@ -26,7 +26,7 @@ class CodexManagement:
         unmatched = []
         if directory.exists() and directory.resolve(strict=True) == directory:
             unmatched = sorted(str(path) for path in directory.iterdir() if path.name.lower() not in claimed)
-        return {"sessions": [session.info() for session in sessions
+        return {"unavailable": sorted(self.owner.unavailable), "sessions": [session.info() for session in sessions
                              if session.record["scope"] == "local"], "unmatched": unmatched}
 
     def session(self, ident):
@@ -118,6 +118,8 @@ class CodexManagement:
             rpc.close()
 
     def remove_worktree(self, session):
+        if self.owner.unavailable:
+            raise VoiceError("Restore unreadable session metadata and restart the Codex service before removing worktrees.")
         with self.maintain(session), self.owner.checkout_lock:
             worktree = session.record.get("worktree")
             if worktree and worktree.get("removed"):

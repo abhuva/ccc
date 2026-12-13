@@ -4,6 +4,10 @@ param(
     [string]$Pattern = 'test_*.py',
     [switch]$LocalModels,
     [ValidateRange(1,60)][int]$TimeoutSeconds = 60,
+    [ValidateRange(1,100)][int]$ShardCount = 1,
+    [ValidateRange(1,100)][int]$Shard = 1,
+    [switch]$RequireBrowser,
+    [switch]$AllowAllSkipped,
     [string]$Python
 )
 $ErrorActionPreference = 'Stop'
@@ -25,8 +29,9 @@ $logs = Join-Path ([IO.Path]::GetTempPath()) ('voice-harness-tests-' + [guid]::N
 New-Item -ItemType Directory -Path $logs | Out-Null
 $stdout = Join-Path $logs 'stdout.txt'
 $stderr = Join-Path $logs 'stderr.txt'
-$bootstrap = "import os, sys, unittest; sys.path[:0] = ['src', 'var/webrtc-audio-0.2.0', 'var/phone-runtime']; os.environ['QT_QPA_PLATFORM'] = 'offscreen'; os.environ['VOICE_HARNESS_MODEL_FIXTURE'] = sys.argv[2] if sys.argv[3] == 'True' else ''; suite = unittest.defaultTestLoader.discover('tests', pattern=sys.argv[1]); sys.exit(not unittest.TextTestRunner(verbosity=2).run(suite).wasSuccessful())"
-$arguments = @('-c', ('"{0}"' -f $bootstrap), ('"{0}"' -f $Pattern), ('"{0}"' -f $Assets), [string][bool]$LocalModels)
+if ($Shard -gt $ShardCount) { throw 'Shard exceeds ShardCount.' }
+$arguments = @('scripts/run_tests.py', ('"{0}"' -f $Pattern), ('"{0}"' -f $Assets), [string][bool]$LocalModels,
+               $Shard, $ShardCount, [string][bool]$RequireBrowser, [string][bool]$AllowAllSkipped)
 $p = Start-Process -FilePath $Python -ArgumentList $arguments -WorkingDirectory $root -PassThru `
     -WindowStyle Hidden -RedirectStandardOutput $stdout -RedirectStandardError $stderr
 $handle = $p.Handle

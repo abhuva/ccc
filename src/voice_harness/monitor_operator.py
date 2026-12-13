@@ -74,20 +74,22 @@ class OperatorService:
             case "session_configure":
                 app.configure_session(**argument)
             case "session_send":
-                app.send_session_text(argument["id"], argument["text"])
+                app.send_session_text(argument["id"], argument["text"], revision=argument.get("revision") or "",
+                                      phone_submission=("desktop", argument.get("submission")))
             case "session_refresh_history":
                 app.refresh_session_history(argument)
             case "session_play":
                 if not app.play_session_reply(argument):
                     raise VoiceError(app.operation_status.get("stage") or "Could not play the saved reply.")
             case "session_call":
-                if not app.start_call(session_id=argument):
+                if not isinstance(argument, dict) or not app.start_call(
+                        session_id=argument["id"], revision=argument.get("revision") or ""):
                     raise VoiceError(app.operation_status.get("stage") or "Could not start the call.")
             case "session_stop":
                 if not isinstance(argument, str) or not app.stop(expected_job=argument):
                     raise VoiceError("The selected operation has already ended.")
             case "acknowledge_delivery":
-                app.acknowledge_delivery()
+                app.acknowledge_delivery(argument)
             case "save_model_profile":
                 return {"profile_id": app.save_model_profile(ModelProfile(**argument["profile"]), argument.get("id"))}
             case "save_prompt_profile":

@@ -9,7 +9,9 @@ from pathlib import Path
 import re
 from secrets import compare_digest
 import sqlite3
-from threading import Condition, Thread
+from collections import deque
+from time import monotonic
+from threading import BoundedSemaphore, Condition, Thread
 import time
 
 
@@ -175,8 +177,33 @@ class AlarmQueue:
 class Listener(ThreadingHTTPServer):
     daemon_threads = True
 
+    def process_request(self, request, client_address):
+        # The listener accepts on one thread. Never queue another handler
+        # while callers are holding all available slots.
+        now = monotonic()
+        while self.arrivals and self.arrivals[0] <= now - 60:
+            self.arrivals.popleft()
+        if len(self.arrivals) >= self.rate or not self.slots.acquire(blocking=False):
+            self.shutdown_request(request)
+            return
+        self.arrivals.append(now)
+        try:
+            super().process_request(request, client_address)
+        except Exception:
+            self.slots.release()
+            raise
+
+    def process_request_thread(self, request, client_address):
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self.slots.release()
+
     def __init__(self, port, queue, key, *, phone=False):
         self.queue = queue
+        self.arrivals = deque()
+        self.slots = BoundedSemaphore(16)
+        self.rate = 600 if phone else 120
         self.authorization = ("Bearer " + key).encode("ascii")
         self.phone = phone
         super().__init__(("127.0.0.1", port), Handler)

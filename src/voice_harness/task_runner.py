@@ -10,7 +10,6 @@ from time import monotonic
 from uuid import uuid4
 
 from .contracts import VoiceError
-from .hardware import available_nvidia_vram
 from .local_files import DocumentVersion
 from .task_documents import publish_documents
 from .task_store import PLAN_SOURCE_LIMIT, PLAN_TOO_LONG, execution_problem, fields, new_task, task_graph
@@ -68,11 +67,12 @@ def apply_plan(store, db, task, output):
 
 
 class TaskRunner:
-    def __init__(self, store, harness, workers):
+    def __init__(self, store, harness, workers, *, read_vram=lambda: None):
+        self.read_vram = read_vram
         self.store, self.harness, self.workers = store, harness, workers
         self.stopping = Event()
         self.thread = Thread(target=self.loop, name="task-orchestrator", daemon=True)
-        self.active_work = None
+        self.active_work = {}
         self.observed_inbox = None
         self.processed_inbox = None
         self.inbox_since = 0
@@ -89,7 +89,9 @@ class TaskRunner:
         return not self.thread.is_alive()
 
     def scan(self):
-        if self.documents_pending:
+        with self.store.connect() as db:
+            pending = db.execute("SELECT 1 FROM document_pending LIMIT 1").fetchone()
+        if self.documents_pending or pending:
             self.refresh_documents()
         try:
             if self.store.inbox.is_symlink() or self.store.inbox.resolve() != self.store.inbox:
@@ -124,50 +126,61 @@ class TaskRunner:
         return True
 
     def loop(self):
-        future = task = stop = None
+        running = {}
         shutdown_deadline = None
         while True:
             stopping = self.stopping.is_set()
             if stopping:
-                if future is None:
+                if not running:
                     return
                 if shutdown_deadline is None:
                     shutdown_deadline = monotonic() + SHUTDOWN_SECONDS
                 if monotonic() >= shutdown_deadline:
-                    # The durable attempt remains available to recover on the next start.
-                    return
-            try:
-                if future is not None:
+                    return  # Durable attempts are recovered on restart.
+            for lane, (future, task, stop) in list(running.items()):
+                attempt = task["attempt"]["id"]
+                try:
                     if future.done():
                         self.finish(task, future.result())
-                        future = task = stop = self.active_work = None
+                        self.active_work.pop(attempt, None)
+                        del running[lane]
                     elif stopping or self.cancelled(task):
                         stop.set()
-                        if self.active_work:
-                            self.harness.cancel_work(self.active_work)
-                if not stopping and not self.stopping.is_set():
-                    self.store.prepare()
-                    self.scan()
-                    if future is None and not self.stopping.is_set():
-                        self.recover()
-                        candidate = self.next_task()
-                        if candidate:
-                            task, rules, evidence = candidate
-                            future = Future()
-                            stop = Event()
-                            try:
-                                Thread(target=self.run_attempt, args=(future, task, rules, evidence, stop),
-                                       name="task-worker", daemon=True).start()
-                            except RuntimeError:
-                                future.set_result(AttemptFeedback("The task worker could not start. Mark ready to try again."))
-            except (OSError, StateError, VoiceError):
-                # Retry store failures during operation or until the shutdown deadline.
-                pass
+                        work = self.active_work.get(attempt)
+                        if work:
+                            self.harness.cancel_work(work)
+                except (OSError, StateError, VoiceError):
+                    continue  # Retry independently, including during bounded shutdown.
             if stopping:
-                if future is not None:
+                if running:
                     Event().wait(min(SCAN_INTERVAL, max(0, shutdown_deadline - monotonic())))
-            else:
-                self.stopping.wait(SCAN_INTERVAL)
+                continue
+            try:
+                self.store.prepare()
+                self.scan()
+                if not running:
+                    self.recover()
+                while len(running) < 2 and not self.stopping.is_set():
+                    candidate = self.next_task(running)
+                    if candidate is None:
+                        break
+                    task, rules, evidence = candidate
+                    future, stop = Future(), Event()
+                    running[self.lane(task["attempt"]["kind"])] = future, task, stop
+                    try:
+                        Thread(target=self.run_attempt, args=(future, task, rules, evidence, stop),
+                               name="task-worker", daemon=True).start()
+                    except RuntimeError:
+                        future.set_result(AttemptFeedback("The task worker could not start. Mark ready to try again."))
+            except (OSError, StateError, VoiceError):
+                pass
+            self.stopping.wait(SCAN_INTERVAL)
+
+    @staticmethod
+    def lane(kind):
+        # Only reports use the separate Office review worker. Patch and plan
+        # can both need local resources and remain serialized here.
+        return "office" if kind == "report" else "primary"
 
     def run_attempt(self, future, task, rules, evidence, stop):
         future.set_result(self.execute(task, rules, evidence, stop=stop))
@@ -177,15 +190,24 @@ class TaskRunner:
             row = db.execute("SELECT body FROM task WHERE id=?", (task["id"],)).fetchone()
         return row is None or json.loads(row[0])["state"] == "cancelling"
 
-    def next_task(self):
+    def next_task(self, busy=()):
         candidate, changed = None, False
+        with self.store.connect() as db:
+            if not db.execute("SELECT 1 FROM task WHERE json_extract(body, '$.state') IN ('ready','untriaged') LIMIT 1").fetchone():
+                return None
         with self.store.connect(write=True) as db:
             tasks, rules = self.store.tasks(db), self.store.rules(db)
             edges, _ = task_graph(tasks)
             ordered = sorted(tasks.values(), key=lambda item: (not item["requested"], -item["priority"], item["created"]))
             for task in ordered:
+                if task["requested"] and task.get("approval") != self.store.approval(task, rules, task["revision"]):
+                    task.update(requested=False, state="needs_you",
+                                reason="The task or its execution rules changed. Review it and request Run again.")
+                    self.store.put(db, task)
+                    changed = True
+                    continue
                 kind = self.eligible(task, tasks, edges, rules)
-                if kind is None:
+                if kind is None or self.lane(kind) in busy:
                     continue
                 prompt = None
                 if kind == "plan":
@@ -204,8 +226,18 @@ class TaskRunner:
                     continue
                 if kind == "plan":
                     prompt = self.store.planning_prompt(db)
-                evidence = "\n\n".join(result["summary"][:1400] for key in task["dependencies"]
-                                       for result in tasks[key]["results"][-1:])[:2400]
+                results = [result for key in task["dependencies"] for result in tasks[key]["results"][-1:]]
+                budget = 2400 // max(1, len(results))
+                notes = []
+                for result in results:
+                    ref = f"Job {result['job']} · {result['revision']}\n"
+                    answer = result["summary"].partition("\n\nWorktree:")[0]
+                    available = budget - len(ref) - 2
+                    if available < 48:
+                        notes = ["Too many dependencies for inline evidence. Inspect their saved results."]
+                        break
+                    notes.append(ref + (answer if len(answer) <= available else "…" + answer[1-available:]))
+                evidence = "\n\n".join(notes)
                 task.update(state="running", reason="Preparing the task.", requested=False,
                             attempt={"id": uuid4().hex, "kind": kind, "revision": task["revision"],
                                      "session": kind == "patch"})
@@ -262,7 +294,7 @@ class TaskRunner:
             if prepared is None:
                 return AttemptFeedback("The task stopped before submission.")
             work, worker, gpu = prepared
-            self.active_work = work
+            self.active_work[attempt] = work
             retry = 0
             while not stop.is_set() and not self.stopping.is_set() and not self.cancelled(task):
                 if self.harness.queue.status(attempt) != "queued":
@@ -275,7 +307,7 @@ class TaskRunner:
                     progress(message.capitalize() + ".")
 
                 if self.harness.run_next(worker, job_id=attempt, waiting=blocked,
-                                         accelerator_available=available_nvidia_vram() if gpu else None):
+                                         accelerator_available=self.read_vram() if gpu else None):
                     break
                 retry += 1
                 if retry >= 60 and waiting:
@@ -296,11 +328,10 @@ class TaskRunner:
 
     def recover(self):
         with self.store.connect() as db:
-            tasks = self.store.tasks(db)
-        for task in tasks.values():
-            if task["state"] in UNFINISHED:
-                self.finish(task, AttemptFeedback("The host stopped during this task. Inspect the saved attempt before choosing Run."),
-                            recovering=True)
+            tasks = db.execute("SELECT body FROM task WHERE json_extract(body, '$.state') IN ('running','cancelling')").fetchall()
+        for (body,) in tasks:
+            self.finish(json.loads(body), AttemptFeedback(
+                "The host stopped during this task. Inspect the saved attempt before choosing Run."), recovering=True)
 
     def finish(self, started, feedback, *, recovering=False):
         key, attempt = started["id"], started["attempt"]
@@ -336,9 +367,11 @@ class TaskRunner:
             self.refresh_documents()
 
     def finish_cancellation(self, db, task, attempt, feedback, status, ref, recovering):
-        if feedback.stop_unconfirmed or (recovering and attempt["session"] and status != "completed" and not ref):
+        interrupted = recovering and attempt["kind"] in ("patch", "report") and status != "completed" and not ref
+        if feedback.stop_unconfirmed or interrupted:
+            where = "retained Codex session" if attempt["session"] else "Office review receipt"
             reason = feedback.message if feedback.stop_unconfirmed else (
-                "The host stopped before confirming cancellation. Check the retained Codex session.")
+                f"The host stopped before confirming cancellation. Check the {where}.")
             task.update(state="needs_you", reason=reason)
         else:
             reason = "The attempt stopped."
@@ -369,8 +402,10 @@ class TaskRunner:
             task["results"].append({**result, "job": attempt["id"], "artifact": asdict(ref)})
             task.update(state="needs_review", reason="Review the report or worktree and accept the result.")
             return True
-        except (ValueError, KeyError, TypeError, VoiceError) as exc:
+        except (OSError, ValueError, KeyError, TypeError, VoiceError) as exc:
             reason = str(exc) if isinstance(exc, VoiceError) else "The worker result was incomplete or invalid. Review the brief and retry."
+            if isinstance(exc, OSError):
+                reason = "The saved result is unavailable. Check the original worker before retrying."
             task.update(state="needs_you", reason=reason)
             self.store.add_note(task, "Harness", reason)
             return False

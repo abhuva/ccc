@@ -7,7 +7,7 @@ function Resolve-MonitorRuntimeRoot {
         return $Root
     }
 
-    $git = Get-Command git -CommandType Application -ErrorAction SilentlyContinue
+    $git = Get-Command git -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
     if (!$git) { return $Root }
     try {
         $commonDir = & $git.Source -C $Root rev-parse --path-format=absolute --git-common-dir 2>$null

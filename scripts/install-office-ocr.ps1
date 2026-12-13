@@ -43,7 +43,7 @@ Write-Output 'Installed the Office PC OCR worker.'
 $package = Join-Path $root 'src/voice_harness'
 $names = @('__init__', 'admission', 'contracts', 'gpu_counters', 'gpu_identity', 'hardware',
            'local_llama', 'ocr_convert', 'office_ocr', 'private_storage', 'resources',
-           'windows_process', 'work_types', 'workspace_ocr')
+           'windows_process', 'work_types', 'ocr_runner', 'review_contract')
 $files = @{}
 foreach ($module in $names) {
     $name = "$module.py"

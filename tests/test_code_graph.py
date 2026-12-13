@@ -35,6 +35,31 @@ class CodeGraphTests(unittest.TestCase):
     def query(self, commit, action, **data):
         return self.index.query({"commit": commit, "action": action, **data})
 
+    def test_checkout_python_sources_respect_core_boundaries(self):
+        source = Path(__file__).resolve().parents[1] / "src" / "voice_harness"
+        for path in source.rglob("*.py"):
+            self.write("src/voice_harness/" + path.relative_to(source).as_posix(), path.read_text("utf-8"))
+        self.commit()
+        output = StringIO()
+        with redirect_stdout(output):
+            status = main(["--root", str(self.root), "--check"])
+        self.assertEqual(status, 0, output.getvalue()[:3000])
+
+    def test_graph_retention_archives_before_trimming_and_rebuilds(self):
+        from voice_harness.maintenance import archive_graph, inventory
+        for n in range(2):
+            self.write("src/voice_harness/example.py", f"n = {n}")
+            self.commit()
+            result = self.index.build("HEAD")
+            if n == 0:
+                oldest = result["commit"]
+        directory = self.root / "var"
+        self.assertEqual(inventory(directory)["graph"]["snapshots"], 2)
+        archive_graph(directory, 1)
+        self.assertEqual(inventory(directory)["graph archives"]["files"], 1)
+        self.assertEqual(len(self.index.list()), 1)
+        self.assertEqual(self.index.build(oldest)["parsed"], 1)
+
     def test_graph_uses_commit_blobs_and_relinks_unchanged_callers(self):
         caller = "src/voice_harness/call.py"
         provider = "src/voice_harness/helper.py"
@@ -87,7 +112,43 @@ class CodeGraphTests(unittest.TestCase):
         self.assertEqual([item["kind"] for item in findings].count("cycle"), 2)
         self.assertEqual([item["line"] for item in findings if item["kind"] == "boundary"], [1, 2])
         self.assertEqual([item["kind"] for item in findings].count("coverage"), 1)
-        self.assertEqual(self.query(index["commit"], "view"), self.query(index["commit"], "view"))
+        graph = self.query(index["commit"], "view")
+        self.assertEqual({row["id"] for row in graph["nodes"]}, {call, window, "src/voice_harness/broken.py"})
+        self.assertEqual(len(graph["edges"]), 2)
+        with redirect_stdout(StringIO()):
+            self.assertEqual(main(["--root", str(self.root), "--check"]), 1)
+
+    def test_indirect_gui_dependency_fails_the_core_check(self):
+        self.write("src/voice_harness/task_runner.py", "from .helper import operation\n")
+        self.write("src/voice_harness/helper.py", "from PyQt6 import QtCore\ndef operation(): pass\n")
+        self.commit()
+        output = StringIO()
+        with redirect_stdout(output):
+            self.assertEqual(main(["--root", str(self.root), "--check"]), 1)
+        self.assertIn("task_runner", json.loads(output.getvalue())["violations"][0]["label"])
+
+    def test_core_check_follows_package_initializers_and_unavailable_helpers(self):
+        def check(status):
+            self.commit()
+            output = StringIO()
+            with redirect_stdout(output):
+                self.assertEqual(main(["--root", str(self.root), "--check"]), status)
+            return json.loads(output.getvalue())
+
+        package = "src/voice_harness/helpers/__init__.py"
+        helper = "src/voice_harness/helpers/operation.py"
+        self.write("src/voice_harness/task_runner.py", "from .helpers import operation\n")
+        self.write(package, "from PyQt6 import QtCore\n")
+        self.write(helper, "def run(): pass\n")
+        self.assertEqual(check(1)["violations"][0]["path"], package)
+        oversized = "#" * (1024 * 1024 + 1)
+        self.write(package, "")
+        self.write("src/voice_harness/unrelated.py", oversized)
+        self.assertEqual(check(0)["incompleteCore"], [])
+        self.write(helper, oversized)
+        self.assertEqual([item["path"] for item in check(2)["incompleteCore"]], [helper])
+        self.write(helper, "def broken\n")
+        self.assertEqual([item["path"] for item in check(2)["incompleteCore"]], [helper])
 
     def test_compare_keeps_unavailable_core_file_and_check_reports_incomplete_coverage(self):
         path = "src/voice_harness/call.py"

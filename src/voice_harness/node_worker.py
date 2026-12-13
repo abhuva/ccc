@@ -259,6 +259,8 @@ class Worker:
         self.catalogue = None
         self.completion_stale = False
         self.claims = {}
+        self.executions = {}
+        self.closed = False
         self.warm = {}
         self.failed = {}
         self.evicting = {}
@@ -455,6 +457,8 @@ class Worker:
 
     def _reserve(self, offer, selection, scope, requested, idle, observer):
         with self.lock:
+            if self.closing.is_set():
+                raise Busy
             existing = self.claims.get(requested)
             if existing is not None:
                 if (existing.scope, existing.offer, existing.selection, existing.idle_seconds, existing.observer) != (
@@ -553,17 +557,32 @@ class Worker:
                 if digest != claim.input_digest:
                     raise ValueError("Job input does not match the original submission.")
                 return self._receipt(claim)
+            if self.closing.is_set():
+                raise Busy
             limit = worker_job_seconds(claim.offer.kind, payload)
             claim.input_digest = digest
             claim.state, claim.deadline = "running", monotonic() + limit
             self._stage(claim, "Starting")
-            self.warm.pop(claim.offer.kind, None)
+            previous = self.warm.pop(claim.offer.kind, None)
             try:
-                Thread(target=self._execute, args=(claim, payload), name="node-model", daemon=False).start()
+                thread = Thread(target=self._run_claim, args=(claim, payload), name="node-model", daemon=False)
+                self.executions[claim.id] = thread
+                thread.start()
             except RuntimeError:
+                self.executions.pop(claim.id, None)
+                if previous is not None:
+                    self.warm[claim.offer.kind] = previous
                 claim.state, claim.deadline = "failed", monotonic() + 45
                 self.activity.finish(claim.id, "failed")
             return self._receipt(claim)
+
+    def _run_claim(self, claim, payload):
+        try:
+            self._execute(claim, payload)
+        finally:
+            with self.lock:
+                self.executions.pop(claim.id, None)
+                self.lock.notify_all()
 
     def _execute(self, claim, payload):
         state, result = "failed", {}
@@ -630,11 +649,20 @@ class Worker:
                 claim.processes = pids
                 claim.observed = (0, 0)
 
-    def _receipt(self, claim):
+    def _receipt(self, claim, offsets=None):
         receipt = {"id": claim.id, "node": self.identity.ident, "job": claim.scope.job_id,
                    "state": claim.state, "result": claim.result}
         if claim.offer.kind == "completion":
-            receipt["progress"] = claim.progress.copy()
+            progress = receipt["progress"] = claim.progress.copy()
+            if offsets is not None:
+                if len(offsets) != 2:
+                    raise ValueError
+                for field, offset in zip(("text", "thinking"), offsets):
+                    if not 0 <= offset <= len(progress.get(field, "")):
+                        raise ValueError
+                    if field in progress:
+                        progress[field] = progress[field][offset:]
+                receipt["offsets"] = offsets
         return receipt
 
     def report(self, claim, kind, value):
@@ -651,34 +679,47 @@ class Worker:
             claim = self._owned_claim(ident, observer)
             return MAX_COMPLETION_INPUT if claim.offer.kind == "completion" else MAX_INPUT
 
-    def inspect(self, ident, *, observer=None):
+    def inspect(self, ident, *, observer=None, offsets=None):
         with self.lock:
-            return self._receipt(self._owned_claim(ident, observer))
+            return self._receipt(self._owned_claim(ident, observer), offsets)
 
     def cancel(self, ident, *, observer=None):
         with self.lock:
             claim = self._owned_claim(ident, observer)
             claim.stop.set()
-            if claim.state != "running":
+            if claim.state == "reserved":
+                claim.state = "cancelled"
                 self.activity.finish(ident, "cancelled")
                 del self.claims[ident]
-            else:
+            elif claim.state == "running":
                 self._stage(claim, "Cancelling")
-        return {}
+            else:
+                del self.claims[ident]
+            return {"id": ident, "state": claim.state, "node": self.identity.ident}
 
-    def close(self):
-        self.closing.set()
-        self.hardware.close()
+    def close(self, timeout=15):
+        deadline = monotonic() + timeout
         with self.lock:
+            if self.closed:
+                return
+            self.closing.set()
             for claim in self.claims.values():
                 claim.stop.set()
+                if claim.state == "reserved":
+                    claim.state = "cancelled"
+                    self.activity.finish(claim.id, "cancelled")
+        self.hardware.close()
         if self.janitor.ident is not None:
-            self.janitor.join(timeout=10)
+            self.janitor.join(timeout=max(0, deadline - monotonic()))
         with self.lock:
-            finished = self.lock.wait_for(lambda: not self.evicting, timeout=5)
-        self.models.unload()
-        if not finished or self.janitor.is_alive():
-            raise ModelCleanupError("Could not confirm worker model cleanup during shutdown.")
+            finished = self.lock.wait_for(lambda: not self.evicting and not self.executions,
+                                          timeout=max(0, deadline - monotonic()))
+            if not finished or self.janitor.is_alive():
+                outstanding = ", ".join(self.executions) or "worker cleanup"
+                raise ModelCleanupError(f"Shutdown unconfirmed. Still waiting for {outstanding}.")
+            if not self.closed:
+                self.models.unload()
+                self.closed = True
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -732,7 +773,9 @@ class Handler(BaseHTTPRequestHandler):
                     limit = worker.input_limit(ident, observer=address)
                     return self.send_json(200, worker.submit(ident, self.body(limit), observer=address))
                 if self.command == "GET":
-                    return self.send_json(200, worker.inspect(ident, observer=address))
+                    cursor = self.headers.get("X-Progress-Offsets")
+                    offsets = tuple(map(int, cursor.split(","))) if cursor else None
+                    return self.send_json(200, worker.inspect(ident, observer=address, offsets=offsets))
                 if self.command == "DELETE":
                     return self.send_json(200, worker.cancel(ident, observer=address))
         except Busy:

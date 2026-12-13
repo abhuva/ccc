@@ -13,7 +13,7 @@ final class PhoneSubmission {
     private static final String LEGACY = "send_pending";
     private final SharedPreferences preferences;
 
-    record Pending(String id, String origin, String session, String text) {}
+    record Pending(String id, String origin, String session, String text, String revision) {}
 
     record Settled(boolean clearDraft, String notice) {}
 
@@ -27,13 +27,13 @@ final class PhoneSubmission {
         try {
             JSONObject data = new JSONObject(saved);
             return new Pending(data.getString("request_id"), data.getString("origin"),
-                    data.getString("session"), data.getString("text"));
+                    data.getString("session"), data.getString("text"), data.optString("revision"));
         } catch (JSONException failure) {
             throw new IllegalStateException("The saved send receipt needs attention.", failure);
         }
     }
 
-    Pending begin(String origin, String session, String text) {
+    Pending begin(String origin, String session, String text, String revision) {
         Pending pending = pending();
         if (pending != null) {
             if (!pending.origin().equals(origin) || !pending.session().equals(session) || !pending.text().equals(text)) {
@@ -41,11 +41,12 @@ final class PhoneSubmission {
             }
             return pending;
         }
-        Pending next = new Pending(UUID.randomUUID().toString().replace("-", ""), origin, session, text);
+        Pending next = new Pending(UUID.randomUUID().toString().replace("-", ""), origin, session, text, revision);
         JSONObject data = PhoneApi.payload("request_id", next.id());
         PhoneApi.put(data, "text", text);
         PhoneApi.put(data, "origin", origin);
         PhoneApi.put(data, "session", session);
+        PhoneApi.put(data, "revision", revision);
         if (!preferences.edit().putString(PENDING, data.toString()).commit()) {
             throw new IllegalStateException("Android could not record the submission. Try again.");
         }

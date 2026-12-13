@@ -7,6 +7,7 @@ import sqlite3
 from time import time
 from uuid import uuid4
 
+from .private_storage import protect_database
 from .contracts import Message, VoiceError
 from .kindroid_actions import display_parts
 from .session_profiles import DEFAULT_KINDROID, ModelProfile, SessionConfig, profile_name
@@ -36,6 +37,7 @@ class SessionStore:
     def __init__(self, directory, legacy=None, *, unresolved=()):
         directory.mkdir(parents=True, exist_ok=True)
         self.path = directory / "sessions.sqlite3"
+        protect_database(self.path)
         with self.connect() as db:
             db.execute("PRAGMA journal_mode = WAL")
             db.execute("BEGIN IMMEDIATE")
@@ -53,6 +55,7 @@ class SessionStore:
                            " PRIMARY KEY(login, session_id, request_id))")
                 db.execute("PRAGMA user_version = 2")
                 version = 2
+            db.execute("CREATE INDEX IF NOT EXISTS submission_lookup ON phone_submission(request_id)")
             if version == 2:
                 db.execute("ALTER TABLE turn ADD COLUMN transcript_time INTEGER NOT NULL DEFAULT 0")
                 # The prior schema recorded only the last session update, so
@@ -263,10 +266,17 @@ class SessionStore:
             db.execute("UPDATE session SET updated = ? WHERE id = ?", (now, session.id))
             if submission is not None:
                 login, request_id = submission
+                # Check once more in the same writer transaction as the turn.
+                if db.execute("SELECT 1 FROM phone_submission WHERE request_id=?", (request_id,)).fetchone():
+                    raise VoiceError("This submission cannot be reused. Check the original conversation.")
                 db.execute("INSERT INTO phone_submission VALUES (?, ?, ?, ?)", (login, session.id, request_id, ident))
 
-    def phone_submission(self, login, session_id, request_id):
+    def phone_submission(self, login, session_id, request_id, *, check_owner=False):
         with self.connect() as db:
+            if check_owner and db.execute(
+                    "SELECT 1 FROM phone_submission WHERE request_id=? AND (login<>? OR session_id<>?)",
+                    (request_id, login, session_id)).fetchone():
+                raise VoiceError("This submission cannot be reused. Check the original conversation.")
             return db.execute(
                 "SELECT turn.id, turn.text, turn.status, turn.delivery_confirmed FROM phone_submission"
                 " JOIN turn ON turn.id = phone_submission.turn_id"

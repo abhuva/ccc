@@ -63,6 +63,7 @@ public final class CallService extends Service {
         final String key = UUID.randomUUID().toString();
         final PhoneApi api;
         final String session;
+        final String revision;
         final boolean voice;
         final LinkedHashMap<String, TranscriptMessage> messages = new LinkedHashMap<>();
         final long started = SystemClock.elapsedRealtime();
@@ -84,9 +85,10 @@ public final class CallService extends Service {
         boolean modeChanged;
         boolean speakerSelected;
 
-        Run(PhoneApi api, String session, boolean voice) {
+        Run(PhoneApi api, String session, String revision, boolean voice) {
             this.api = api;
             this.session = session;
+            this.revision = revision;
             this.voice = voice;
         }
     }
@@ -150,7 +152,7 @@ public final class CallService extends Service {
                 return START_NOT_STICKY;
             }
             try {
-                start(new Run(new PhoneApi(origin), session, intent.getBooleanExtra("voice", true)));
+                start(new Run(new PhoneApi(origin), session, intent.getStringExtra("revision"), intent.getBooleanExtra("voice", true)));
             } catch (IllegalArgumentException | IllegalStateException | SecurityException failure) {
                 if (run != null) end(run, "Android could not start audio. Open Hannah and check its permissions.", true);
                 else stopSelf();
@@ -261,6 +263,7 @@ public final class CallService extends Service {
     private void connect(Run next, String offer) {
         JSONObject request = PhoneApi.payload("type", next.voice ? "call" : "play_reply");
         PhoneApi.put(request, "session", next.session);
+        PhoneApi.put(request, "revision", next.revision);
         PhoneApi.put(request, "mode", "rtc");
         PhoneApi.put(request, "offer", offer);
         next.socket = next.api.openAudio(new WebSocketListener() {

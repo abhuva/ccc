@@ -12,12 +12,13 @@ import sqlite3
 import subprocess
 from time import time
 
-from .code_graph_model import is_core, link, neighborhood
+from .private_storage import protect_directory
+from .code_graph_model import link, neighborhood
 from .code_graph_parse import decode_python, parse_python
 from .contracts import VoiceError
 
 
-VERSION = 3
+VERSION = 5
 SOURCE_ROOTS = ("src/voice_harness", "tests")
 MAX_SOURCE = 1024 * 1024
 OID = re.compile(r"[a-f0-9]{40}(?:[a-f0-9]{24})?")
@@ -114,7 +115,7 @@ class CodeGraph:
         return closing(sqlite3.connect(self.database, timeout=5))
 
     def prepare(self):
-        self.database.parent.mkdir(parents=True, exist_ok=True)
+        protect_directory(self.database.parent, self.database.parent.glob("index.sqlite3*"))
         with self.connect() as db, db:
             db.execute("PRAGMA journal_mode=WAL")
             db.execute("""CREATE TABLE IF NOT EXISTS parse
@@ -177,7 +178,7 @@ class CodeGraph:
             progress(stage="Reading Python facts", checked=len(facts), total=len(oids))
         check_cancelled()
         progress(stage="Linking and laying out graph", checked=len(oids), total=len(oids))
-        snapshot = link(files, {path: facts[oid] for path, oid in files.items()}, list(SOURCE_ROOTS))
+        snapshot = link(files, {path: facts[oid] for path, oid in files.items()}, list(SOURCE_ROOTS), unavailable)
         snapshot["commitFiles"] = files | unavailable
         snapshot["findings"].extend(skipped)
         metadata = {"commit": commit, "files": len(files), "symbols": len(snapshot["nodes"]) - len(files),
@@ -318,17 +319,19 @@ def compare(base, current, offset):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=Path.cwd())
-    parser.add_argument("--check", action="store_true", help="Fail for core import violations or incomplete core coverage.")
+    parser.add_argument("--check", action="store_true", help="Fail for cycles, core import violations or incomplete core coverage.")
     parser.add_argument("revision", nargs="?", default="HEAD")
     args = parser.parse_args(argv)
     try:
         index = CodeGraph(args.root)
         report = index.build(args.revision)
         if args.check:
-            findings = index.snapshot(report["commit"])["findings"]
-            report["violations"] = [item for item in findings if item["kind"] == "boundary"]
+            snapshot = index.snapshot(report["commit"])
+            findings = snapshot["findings"]
+            required = set(snapshot["coreDependencies"])
+            report["violations"] = [item for item in findings if item["kind"] in {"boundary", "cycle"}]
             report["incompleteCore"] = [item for item in findings
-                                        if item["kind"] == "coverage" and (item["path"] is None or is_core(item["path"]))]
+                                        if item["kind"] == "coverage" and (item["path"] is None or item["path"] in required)]
         print(json_text(report))
         if report.get("incompleteCore"):
             return 2

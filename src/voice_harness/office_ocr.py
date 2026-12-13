@@ -239,7 +239,7 @@ def _convert_shared(request, root, stream, stop, convert):
 
 
 def main():
-    from .workspace_ocr import run_conversion
+    from .ocr_runner import run_conversion
 
     incoming, outgoing = sys.stdin.buffer, sys.stdout.buffer
     try:

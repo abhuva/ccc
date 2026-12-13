@@ -4,7 +4,7 @@ import base64
 from dataclasses import asdict, replace
 import json
 from threading import Event
-from time import monotonic
+from time import monotonic, time
 from uuid import uuid4
 
 import numpy as np
@@ -25,6 +25,7 @@ def run_job(client, offer, options, scope, payload, stop, stage=None, *, progres
         return None
     if offer.kind == "completion" and len(json.dumps(payload).encode()) > MAX_COMPLETION_INPUT:
         raise VoiceError("The routed completion exceeds 8 MiB. Shorten the prompt, system prompt, or history.")
+    parent = scope
     scope = replace(scope, job_id=uuid4().hex, turn_id=scope.turn_id or scope.job_id)
     ticket = scope.job_id
     label = LABELS[offer.kind]
@@ -37,14 +38,34 @@ def run_job(client, offer, options, scope, payload, stop, stage=None, *, progres
     phase = "reserving job"
     deadline = None
 
+    store = getattr(client, "dispatch_store", None)
+    if store is not None:
+        store.dispatch(parent, ticket, client.ident, offer.kind, time() + seconds)
+    state = None
+    cumulative = {}
+    offsets = (0, 0)
+
     def check(value):
+        nonlocal offsets
         if (value.get("id"), value.get("job"), value.get("node")) != (ticket, scope.job_id, client.ident):
             raise VoiceError("The worker replied for a different job or node.")
         state = value.get("state")
         if state not in ("reserved", "running", "completed", "failed", "cancelled"):
             raise VoiceError("The worker returned an invalid job state.")
         if progress is not None and not stop.is_set():
-            progress(value.get("progress", {}))
+            snapshot = value.get("progress", {})
+            if "offsets" in value:
+                if tuple(value["offsets"]) != offsets or not isinstance(snapshot, dict):
+                    raise VoiceError("Unexpected completion progress offset.")
+                snapshot = snapshot.copy()
+                for key in ("text", "thinking"):
+                    if key in snapshot:
+                        if not isinstance(snapshot[key], str):
+                            raise VoiceError("Invalid completion text.")
+                        snapshot[key] = cumulative.get(key, "") + snapshot[key]
+            progress(snapshot)
+            cumulative.update(snapshot)
+            offsets = tuple(len(cumulative.get(key, "")) for key in ("text", "thinking"))
         return state
 
     def recovering():
@@ -58,9 +79,8 @@ def run_job(client, offer, options, scope, payload, stop, stage=None, *, progres
         if receipt is None or stop.is_set():
             return None
         accepted = receipt.get("id")
-        if not isinstance(accepted, str) or len(accepted) != 32 or any(char not in "0123456789abcdef" for char in accepted):
+        if accepted != ticket:
             raise VoiceError("The worker returned an invalid job receipt.")
-        ticket = accepted
         path = "/jobs/" + ticket
         state = check(receipt)
         deadline = monotonic() + seconds
@@ -90,7 +110,8 @@ def run_job(client, offer, options, scope, payload, stop, stage=None, *, progres
         interval = Event()
         while state == "running" and not stop.is_set() and monotonic() < deadline:
             interval.wait(0.15)
-            receipt = retry_worker(lambda **limits: client.request("GET", path, timeout=request_seconds, **limits),
+            cursor = {"offsets": offsets} if progress is not None else {}
+            receipt = retry_worker(lambda **limits: client.request("GET", path, timeout=request_seconds, **cursor, **limits),
                                    stop, deadline=deadline, recovery_seconds=recovery_seconds, on_retry=recovering)
             if receipt is None:
                 return None
@@ -117,10 +138,30 @@ def run_job(client, offer, options, scope, payload, stop, stage=None, *, progres
             detail = f"The job exceeded the host's {seconds}-second deadline."
         raise type(exc)(f"{label} on {name} · {operation} · {phase}. {detail}") from None
     finally:
+        terminal = ("completed", "failed", "cancelled")
         try:
-            client.request("DELETE", "/jobs/" + ticket, timeout=0.5)
+            path = "/jobs/" + ticket
+            until = monotonic() + 1
+            try:
+                reply = client.request("DELETE", path, timeout=.5)
+            except WorkerTransportError:
+                if state in terminal or deadline is None:
+                    raise
+                reply = client.request("GET", path, deadline=until)
+            if state not in terminal:
+                if store is not None:
+                    store.remote_state(ticket, "stop requested")
+                while isinstance(reply, dict) and reply.get("id") == ticket and reply.get("node") == client.ident:
+                    state = reply.get("state")
+                    if state in terminal or monotonic() >= until:
+                        break
+                    Event().wait(.05)
+                    reply = client.request("GET", path, deadline=until)
         except VoiceError:
             pass
+        if store is not None:
+            store.remote_state(ticket, state if state in terminal else (
+                "not submitted" if phase == "reserving job" else "stop unconfirmed"))
 
 
 class RemoteRecognizer:

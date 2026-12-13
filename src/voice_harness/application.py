@@ -1,7 +1,9 @@
 """Application commands and operation lifecycle shared by desktop and phone."""
 
-from dataclasses import asdict, dataclass, replace
+from dataclasses import dataclass, replace
 from functools import partial
+from hashlib import sha256
+import json
 from sqlite3 import Error as StateError
 from threading import RLock, Thread
 from typing import Callable
@@ -14,6 +16,7 @@ from .completion_work import LABEL as COMPLETION_LABEL, CompletionConversation, 
 from .contracts import CallInput, VoiceError
 from .decisions import Decisions, read_settings, save_settings, validate_settings
 from .display_text import bounded_text
+from .provider import SendCooldown
 from .harness import Harness, Job, Outcome
 from .llm import MAX_REPLY, parse_profiles
 from .monitor import Monitor
@@ -24,7 +27,7 @@ from .presets import OutputSettings, SynthesisSettings, VoiceLibrary
 from .recognizer import recognition_key
 from .session_runtime import SessionConversation, TypedTurn
 from .session_store import SessionStore
-from .session_paging import session_page
+from . import session_paging
 from .settings import WORKER_DEFAULT
 from .tailnet import TailnetPresence
 from .voice_jobs import build_preset, import_clips, preview_voice
@@ -37,6 +40,7 @@ class Controls:
     can_call: bool
     can_stop: bool
     delivery_review: str = ""
+    delivery_id: str = ""
     error: str = ""
 
 
@@ -115,7 +119,7 @@ class Application:
         self.completion_live = {}
         self.completion_recent = ()
         self.mic_levels = self.speaker_levels = (None, None)
-        self.kindroid_cooldown = {}
+        self.kindroid_cooldown = SendCooldown(settings.history_guard.with_name("send-cooldown.sqlite3"))
         self.gateway = None
         self.library = VoiceLibrary(settings.pocket)
         self.monitor = Monitor(harness)
@@ -127,6 +131,8 @@ class Application:
         self.completion_conversation = CompletionConversation()
         self.placement = Placement(settings, decision_settings.directory, models=harness.models,
                                    legacy_office=decision_settings.route == "office", completion=self.completion)
+        for peer in self.placement.peers.values():
+            peer.client.dispatch_store = harness.queue
         self.decisions = Decisions(harness, decision_settings, placement=self.placement)
         self.placement.refresh()
         errors = []
@@ -224,9 +230,9 @@ class Application:
                 pending = self.harness.state.delivery_record()
             except StateError:
                 return Controls(busy, False, can_stop, error="Could not read the local delivery state.")
-            review = f"Review the unresolved {pending[1] or 'reply provider'} delivery." if pending else ""
+            review = f"Review the unresolved {pending[1] or 'reply provider'} delivery ({pending[0][:8]})." if pending else ""
             return Controls(busy, not (busy or (pending and not phone) or self.closing),
-                            can_stop, review)
+                            can_stop, review, pending[0] if pending else "")
 
     def previous_status(self):
         return self.harness.state.last_status()
@@ -241,33 +247,31 @@ class Application:
         receivers = gateway.receivers() if gateway is not None else ()
         return tuple(sorted(receivers, key=lambda node: (node.name.casefold(), node.ident)))
 
+    def session_revision(self, session):
+        config = session.config
+        target = self.placement.routes["completion"] if config.model.provider == "local" else None
+        payload = json.dumps([session.id, config.encode(), target], sort_keys=True)
+        return sha256(payload.encode()).hexdigest()
+
+    def _checked_session(self, ident, revision):
+        session = self.sessions.get(ident)
+        if revision is not None and revision != self.session_revision(session):
+            raise VoiceError("The reply destination changed. Review the current profile before continuing.")
+        return session
+
     def phone_sessions(self):
         try:
-            return self.sessions.summaries(limit=100)
+            with self._lock:
+                return [{"id": s.id, "title": s.title, "label": s.config.label,
+                         "revision": self.session_revision(s)} for s in self.sessions.list(limit=100)]
         except StateError:
             raise VoiceError("Could not read sessions from the laptop.") from None
 
     def phone_session_view(self, ident, before=None):
         with self._lock:
-            session = self.sessions.get(ident)
-            controls = self.controls(phone=True)
-            operation = self.operation_status if self.operation_session == session.id else {}
-            page, reply_id = session_page(self, session.id, before)
-            return {
-                "page": page,
-                "label": session.config.label,
-                "busy": controls.busy,
-                "can_call": controls.can_call,
-                "can_send": self._idle() and not controls.error and
-                            (session.config.model.provider == "local" or not controls.delivery_review),
-                "delivery_review": controls.delivery_review,
-                "error": controls.error,
-                "job": operation.get("id"),
-                "reply_id": reply_id,
-                "stage": operation.get("stage", ""),
-            }
+            return session_paging.phone_session_view(self, ident, before)
 
-    def start_call(self, phone=None, *, session_id=None):
+    def start_call(self, phone=None, *, session_id=None, revision=None):
         with self._lock:
             if phone is not None and phone.closed.is_set():
                 return False
@@ -286,7 +290,7 @@ class Application:
 
             targets = self.placement.routes.copy()
             try:
-                session = self.sessions.get(session_id)
+                session = self._checked_session(session_id, revision)
                 preference = (self.settings.load_routed_tts(targets["tts"])
                               if targets["tts"] not in (LOCAL, self.placement.identity.ident)
                               and not self.output.muted else None)
@@ -363,35 +367,18 @@ class Application:
 
     def operator_session(self):
         with self._lock:
-            current = self.sessions.get()
-            return {"id": current.id, "title": current.title, "label": current.config.label,
-                    "provider": current.config.model.provider, "model_id": current.config.model_id,
-                    "prompt_id": current.config.prompt_id, "page": self.transcript_page(current.id),
-                    "operation": self.operation_status, "controls": asdict(self.controls()),
-                    "startup_error": self.startup_error, "mic": self.mic_levels, "speaker": self.speaker_levels}
+            return session_paging.operator_session(self)
 
     def transcript_page(self, ident, before=None):
         with self._lock:
-            return session_page(self, ident, before)[0]
+            return session_paging.session_page(self, ident, before)[0]
 
     def model_profiles(self):
         return self.sessions.models()
 
     def operator_catalog_page(self, kind, offset, revision):
-        if type(offset) is not int or not 0 <= offset < 2**31:
-            raise ValueError
-        limit = 32
         with self._lock:
-            if revision != self.catalog_revision:
-                raise VoiceError("The session catalog changed. Reload its entries.")
-            if kind == "sessions":
-                items = self.sessions.summaries(limit=limit + 1, offset=offset)
-            elif kind in ("models", "prompts"):
-                read = self.sessions.models if kind == "models" else self.sessions.prompts
-                items = [(ident, asdict(profile)) for ident, profile in read(limit=limit + 1, offset=offset).items()]
-            else:
-                raise ValueError
-            return {"items": items[:limit], "next": offset + limit if len(items) > limit else None}
+            return session_paging.operator_catalog_page(self, kind, offset, revision)
 
     def save_model_profile(self, profile, editing=None):
         with self._lock:
@@ -441,17 +428,20 @@ class Application:
         return {"turn": row["id"], "status": row["status"], "confirmed": bool(row["delivery_confirmed"]),
                 "job": job.id if job else None}
 
-    def send_session_text(self, ident, text, *, phone_submission=None):
+    def send_session_text(self, ident, text, *, phone_submission=None, revision=None):
         with self._lock:
             if phone_submission is not None:
                 login, request_id = phone_submission
-                existing = self.sessions.phone_submission(login, ident, request_id)
+                if not isinstance(request_id, str) or len(request_id) != 32 or not all(
+                        char in "0123456789abcdef" for char in request_id):
+                    raise VoiceError("A valid submission ID is required.")
+                existing = self.sessions.phone_submission(login, ident, request_id, check_owner=True)
                 if existing is not None:
                     if not isinstance(text, str) or existing["text"] != text.strip():
                         raise VoiceError("This request already has a different saved message.")
                     return self._phone_receipt(existing)
             self._require_session_idle()
-            conversation = self._session_conversation(self.sessions.get(ident))
+            conversation = self._session_conversation(self._checked_session(ident, revision))
             model = conversation.session.config.model
             limit = model.local()[1].prompt_limit if model.provider == "local" else 32768
             if not isinstance(text, str) or not (1 <= len(text.strip()) <= limit):
@@ -688,9 +678,12 @@ class Application:
             self._report(run, kind, *values)
 
         context = OperationContext(self.harness, run.job, report)
+        completed = False
         try:
             text = self.harness.execute(run.job, lambda stop: run.operation(context, stop),
                                         waiting=lambda message: report("stage", message))
+            if isinstance(run.operation, CompletionOperation):
+                completed = self.harness.queue.status(run.job.id) == "completed"
         except Exception:
             text = "Could not record the operation result. Check the local state folder."
             self.harness.telemetry.activity.finish(run.job.id, "interrupted")
@@ -708,7 +701,7 @@ class Application:
                 run.phone.finish(text)
             if isinstance(run.operation, CompletionOperation):
                 completion = run.operation.result
-                if completion is not None and not run.job.stop.is_set() and text == completion.status():
+                if completion is not None and completed and not run.job.stop.is_set():
                     operation = run.operation
                     if not self.completion_conversation.remember((operation.target, operation.offer),
                                                                  operation.history_revision,
@@ -945,12 +938,12 @@ class Application:
                 self.decisions.clear_context()
             self._publish("routing_saved")
 
-    def acknowledge_delivery(self):
+    def acknowledge_delivery(self, expected_turn):
         with self._lock:
             if self._idle():
                 try:
                     turn = self.harness.state.pending_delivery()
-                    if turn:
+                    if turn and turn == expected_turn:
                         self.sessions.resolve_delivery(turn)
                         self.harness.state.clear_delivery(turn)
                         self._publish("session_saved", self.sessions.get().id)

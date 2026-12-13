@@ -14,7 +14,7 @@ from voice_harness.call import run_call
 from voice_harness.contracts import CallInput, MicrophoneDropout, TurnRequest, VoiceError
 from voice_harness.echo import FRAME_SAMPLES
 from voice_harness.reply import receive_reply
-from voice_harness.provider import KindroidClient, PostRejected, reply_events
+from voice_harness.provider import KindroidClient, PostRejected, SendCooldown, reply_events
 from voice_harness.state import State
 from voice_harness.speech_input import SpeechInput
 
@@ -257,9 +257,22 @@ class CallTests(unittest.TestCase):
         with self.assertRaises(VoiceError):
             restarted.claim_delivery("second-turn")
 
+    def test_observed_shared_cooldown_survives_a_forward_clock_change(self):
+        path = self.path / "send.db"
+        with patch("voice_harness.provider.time.time", return_value=1000) as wall, \
+                patch("voice_harness.provider.time.monotonic", return_value=50) as clock:
+            SendCooldown(path)["fixture"] = 150
+            reader = SendCooldown(path)
+            self.assertEqual(reader.get("fixture", 0), 150)
+            wall.return_value, clock.return_value = 1200, 60
+            self.assertEqual(reader.get("fixture", 0), 150)
+            self.assertEqual(reader.get("other", 0), 0)
+            clock.return_value = 151
+            self.assertLess(reader.get("fixture", 0), clock())
+
     def test_kindroid_rate_limit_refuses_new_turn_without_post_during_cooldown(self):
         client = KindroidClient.__new__(KindroidClient)
-        client.key, client.kin, client.manager, client.cooldown = "fixture-key", "fixture-kin", None, {}
+        client.key, client.kin, client.manager, client.cooldown = "fixture-key", "fixture-kin", None, SendCooldown(self.path / "send.db")
 
         def limited():
             yield from ()
@@ -269,6 +282,7 @@ class CallTests(unittest.TestCase):
 
         with patch("voice_harness.provider.stream_reply", return_value=limited()) as stream:
             first = list(client.send(TurnRequest("First"), self.stop))
+            client.cooldown = SendCooldown(self.path / "send.db")
             later = list(client.send(TurnRequest("A distinct later turn"), self.stop))
             stream.assert_called_once()
         self.assertEqual(first[0].delivery, "not_sent")

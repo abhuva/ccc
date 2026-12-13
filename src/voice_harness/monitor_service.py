@@ -8,10 +8,8 @@ from time import monotonic, time
 from urllib.parse import urlsplit
 
 from .contracts import VoiceError
-from .hermes_run import HermesRun
 from .monitor_inventory import TailnetInventory
 from .monitor_ipc import OPERATOR_COMMANDS, VOICE_COMMANDS
-from .monitor_operator import OperatorService
 from .monitor_voice import dispatch_voice, voice_snapshot
 from .node_protocol import CAPABILITIES
 from .placement import LOCAL
@@ -21,11 +19,11 @@ TELEMETRY_STALE_SECONDS = 30
 
 
 class MonitorService:
-    def __init__(self, application, origin=None, *, headless=False):
+    def __init__(self, application, origin=None, *, headless=False, operator=None):
         self.application = application
         self.origin = origin
         self.headless = headless
-        self.operator = OperatorService(application, HermesRun(application.settings))
+        self.operator = operator
         self.inventory = TailnetInventory()
         self.workers = {}
         self.next_presence = 0
@@ -200,6 +198,8 @@ class MonitorService:
                 self.snapshot["host"] = self.host_status()
                 self.snapshot["voice"]["operation"] = self.application.operation_status
             return self.snapshot
+        if self.operator is None and (command == "operator_state" or command in OPERATOR_COMMANDS):
+            raise VoiceError("The host has no operator service.")
         if command == "operator_state":
             return self.operator.snapshot()
         if command in OPERATOR_COMMANDS:
@@ -238,5 +238,6 @@ class MonitorService:
         return self.snapshot
 
     def close(self):
-        self.operator.close()
+        if self.operator is not None:
+            self.operator.close()
         self.inventory.close()

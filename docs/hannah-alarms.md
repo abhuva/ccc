@@ -92,6 +92,9 @@ On a fresh, disposable Android emulator, build the test APK with
 :alarms:assembleDebugAndroidTest. Install it alongside the debug APK, allow
 notifications and exact alarms, and run the local scheduling fixture.
 
+    adb -e shell pm grant com.voiceharness.alarms android.permission.POST_NOTIFICATIONS
+    adb -e shell appops set --uid com.voiceharness.alarms SCHEDULE_EXACT_ALARM allow
+    adb -e shell appops set com.voiceharness.alarms SCHEDULE_EXACT_ALARM allow
     adb -e shell am instrument -w com.voiceharness.alarms.test/com.voiceharness.alarms.AlarmFixture
 
 For handset acceptance, close the screen and let the locked phone enter idle.

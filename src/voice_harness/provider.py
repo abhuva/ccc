@@ -1,6 +1,8 @@
 """Bounded Kindroid API operations owned by the job thread."""
 
 import codecs
+from contextlib import closing
+import sqlite3
 from dataclasses import dataclass
 from datetime import timezone
 from email.utils import parsedate_to_datetime
@@ -289,12 +291,47 @@ def reply_events(chunks, stop, *, on_first_text=None, on_rejected=lambda _: None
                 yield intent
             yield ReplyCompleted()
     except PostRejected as exc:
-        on_rejected(exc)
-        yield ReplyFailed(str(exc), "confirmed" if confirmed else "not_sent" if exc.not_sent else "uncertain")
+        message = str(exc)
+        try:
+            on_rejected(exc)
+        except (OSError, sqlite3.Error):
+            message += " Could not save the cooldown. Check shared storage before restarting."
+        yield ReplyFailed(message, "confirmed" if confirmed else "not_sent" if exc.not_sent else "uncertain")
     except VoiceError as exc:
         yield ReplyFailed(str(exc), "confirmed" if confirmed else "uncertain")
     finally:
         chunks.close()
+
+
+class SendCooldown:
+    """A per-destination shared clock with a monotonic floor for this process."""
+
+    def __init__(self, path):
+        self.path = path
+        self.local = {}
+
+    def _connect(self):
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        db = sqlite3.connect(self.path, timeout=2)
+        db.execute("CREATE TABLE IF NOT EXISTS cooldown (destination TEXT PRIMARY KEY, until REAL NOT NULL)")
+        return db
+
+    def get(self, destination, default):
+        with closing(self._connect()) as db:
+            row = db.execute("SELECT until FROM cooldown WHERE destination=?",
+                             (sha256(destination.encode()).hexdigest(),)).fetchone()
+        floor = self.local.get(destination, default)
+        if row:
+            floor = max(floor, time.monotonic() + (row[0] - time.time()))
+            self.local[destination] = floor
+        return floor
+
+    def __setitem__(self, destination, deadline):
+        self.local[destination] = max(deadline, self.local.get(destination, 0))
+        with closing(self._connect()) as db, db:
+            db.execute("INSERT INTO cooldown VALUES (?, ?) ON CONFLICT(destination) DO UPDATE "
+                       "SET until=max(until, excluded.until)",
+                       (sha256(destination.encode()).hexdigest(), time.time() + deadline - time.monotonic()))
 
 
 class KindroidClient:
@@ -307,10 +344,12 @@ class KindroidClient:
         self.cooldown = cooldown if cooldown is not None else {}
 
     def send(self, request, stop):
-        if self.cooldown.get(self.kin, 0) > time.monotonic():
-            def deferred():
-                yield ReplyFailed("Kindroid is rate limited. Wait before speaking again.", "not_sent")
-            return deferred()
+        try:
+            limited = self.cooldown.get(self.kin, 0) > time.monotonic()
+        except (OSError, sqlite3.Error):
+            return iter([ReplyFailed("Could not verify the shared Kindroid cooldown.", "not_sent")])
+        if limited:
+            return iter([ReplyFailed("Kindroid is rate limited. Wait before speaking again.", "not_sent")])
 
         def remember(rejection):
             if rejection.status == 429:

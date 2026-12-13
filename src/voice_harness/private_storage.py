@@ -29,6 +29,24 @@ def protect_directory(path, existing=()):
             pass
 
 
+def protect_database(path):
+    """Keep shared parent permissions intact, including on upgrade."""
+    try:
+        path.touch(mode=0o600, exist_ok=False)
+    except FileExistsError:
+        pass
+    files = [path.with_name(path.name + suffix) for suffix in ("", "-wal", "-shm", "-journal")]
+    if os.name == "nt":
+        _restrict_windows(None, files)
+        return
+    for file in files:
+        try:
+            _check_path(file)
+            file.chmod(0o600)
+        except FileNotFoundError:
+            pass
+
+
 def _restrict_windows(path, existing):
     import ctypes as c
     from ctypes import wintypes as w
@@ -69,7 +87,7 @@ def _restrict_windows(path, existing):
                 raise c.WinError(error)
 
         attributes = SecurityAttributes(c.sizeof(SecurityAttributes), descriptor, False)
-        if not kernel.CreateDirectoryW(str(path), c.byref(attributes)):
+        if path is not None and not kernel.CreateDirectoryW(str(path), c.byref(attributes)):
             error = c.get_last_error()
             if error != 183:  # ERROR_ALREADY_EXISTS
                 raise c.WinError(error)

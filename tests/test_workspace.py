@@ -12,6 +12,7 @@ from time import monotonic
 import unittest
 from unittest.mock import Mock, patch
 
+from browser_fixture import browser as page_controls, capture_errors, run_javascript
 from PyQt6 import sip
 from PyQt6.QtCore import QPoint, QPointF, Qt, QUrl, QUrlQuery
 from PyQt6.QtGui import QImage, QWheelEvent
@@ -23,7 +24,7 @@ from voice_harness.bases_index import BasesRunner
 from voice_harness.contracts import VoiceError
 from voice_harness.code_graph import git
 from voice_harness.codex_service import CodexServer
-from voice_harness.local_file_updates import replace_document
+from voice_harness.local_file_updates import document_lock, replace_document
 from voice_harness.monitor_ipc import MonitorServer, socket_name
 from voice_harness.harness import Harness
 from voice_harness.music_player import MusicPlayer
@@ -43,15 +44,6 @@ except ImportError:
     WorkspaceWindow = None
 
 
-def run_javascript(page, source):
-    results = []
-    page.runJavaScript(source, results.append)
-    deadline = monotonic() + 2
-    while not results and monotonic() < deadline:
-        QTest.qWait(10)
-    return results[0] if results else None
-
-
 def wheel_over(window, selector, delta, modifiers=Qt.KeyboardModifier.ShiftModifier):
     web = window.web_view
     x, y = run_javascript(web.page(), f"""(() => {{
@@ -67,11 +59,18 @@ def wheel_over(window, selector, delta, modifiers=Qt.KeyboardModifier.ShiftModif
 
 class FixtureMonitor:
     def __init__(self):
-        self.snapshot = {"at": 1, "nodes": [], "routing": {"routes": {}}, "phone": {"saved": "phone"},
-                         "activity": [], "diagnostics": {}}
+        kinds = ("stt", "tts", "decision", "completion")
+        self.snapshot = {
+            "at": 1, "nodes": [], "activity": [],
+            "routing": {"routes": dict.fromkeys(kinds, "local"), "nodes": [],
+                        "options": {kind: [["local", "Local"]] for kind in kinds}},
+            "phone": {"saved": "phone", "destinations": [["Phone", "phone"]], "endpoints": []},
+            "diagnostics": {"models": [], "modules": [], "jobs": [], "turns": [], "usage": {}},
+        }
         self.operator = None
         self.active = True
         self.commands = []
+        self.unexpected = []
 
     def refresh(self):
         pass
@@ -82,12 +81,18 @@ class FixtureMonitor:
             return {"state": "running", "mode": "headless"}
         if command == "stop_host":
             return {"state": "stopping", "mode": "headless"}
+        if command == "processes":
+            return {"host": {"state": "running", "mode": "headless", "pid": 12345},
+                    "diagnostics": {"models": [], "modules": []}, "voice": {"operation": {}}}
         if command == "operator_state":
             return self.operator
         if command == "save_phone":
             raise VoiceError("Fixture phone output refused.")
         if command == "save_routing":
             self.snapshot["routing"]["routes"] = argument
+        elif command not in ("snapshot", "import_recordings"):
+            self.unexpected.append(command)
+            raise VoiceError("Unexpected fixture command.")
         return self.snapshot
 
     def close(self):
@@ -101,13 +106,25 @@ class WorkspaceTests(unittest.TestCase):
 
     def setUp(self):
         self.root = Path(self.enterContext(TemporaryDirectory()))
+        if WorkspaceWindow is not None:
+            capture_errors(self)
         self.monitor = FixtureMonitor()
+        self.addCleanup(lambda: self.assertEqual(self.monitor.unexpected, []))
         self.host = MonitorServer(self.root, self.monitor)
         self.addCleanup(self.host.close)
         self.server = self.launch()
 
     def launch(self):
-        server = self.enterContext(WorkspaceServer(self.root))
+        server = WorkspaceServer(self.root)
+        # Production close bounds its UI wait. TemporaryDirectory on Windows
+        # also needs every discovery worker to release its SQLite handle.
+        def wait_for_discovery():
+            for worker in server.explorer.workers:
+                worker.join(timeout=3)
+                self.assertFalse(worker.is_alive(), "Explorer discovery did not stop")
+
+        self.addCleanup(wait_for_discovery)
+        self.enterContext(server)
         thread = Thread(target=server.serve_forever, kwargs={"poll_interval": .025}, daemon=True)
         thread.start()
         self.addCleanup(server.shutdown)
@@ -194,14 +211,7 @@ class WorkspaceTests(unittest.TestCase):
 
         window = open_window()
 
-        def javascript(source):
-            return run_javascript(window.web_view.page(), source)
-
-        def wait_for(source):
-            deadline = monotonic() + 6
-            while not javascript(source):
-                self.assertLess(monotonic(), deadline, source)
-                QTest.qWait(20)
+        javascript, wait_for = page_controls(lambda: window.web_view.page(), 6)
 
         add = "document.querySelector('.music-toolbar button')"
         play = "document.querySelector('.music-toolbar button:nth-child(2)')"
@@ -220,8 +230,11 @@ class WorkspaceTests(unittest.TestCase):
             }})()""")
             QTest.mouseClick(window.web_view.focusProxy(), Qt.MouseButton.LeftButton, pos=QPoint(round(x), round(y)))
 
+        # The button is enabled before the click too. Wait for the native
+        # cancellation event to return before asserting that it was re-enabled.
+        javascript("window.addEventListener('music-files', () => window.pickerReturned = true, {once: true})")
         click(add)
-        wait_for(f"{add}?.disabled === false")
+        wait_for(f"window.pickerReturned && {add}?.disabled === false")
         self.assertEqual(picker.call_count, 1)
         self.assertEqual(player.snapshot()["tracks"], [])
         click(add)
@@ -343,21 +356,14 @@ class WorkspaceTests(unittest.TestCase):
         window.show()
         window.load_workspace()
 
-        def javascript(source):
-            return run_javascript(window.web_view.page(), source)
-
-        def wait_for(source):
-            deadline = monotonic() + 6
-            while not javascript(source):
-                self.assertLess(monotonic(), deadline, source)
-                QTest.qWait(20)
+        javascript, wait_for = page_controls(lambda: window.web_view.page(), 6)
 
         refresh = ("[...document.querySelectorAll('.sessions-view button')]"
                    ".find(button => button.textContent === 'Refresh history')")
         wait_for(f"{refresh}?.disabled === false")
         javascript(f"{refresh}.click()")
         wait_for("document.querySelector('.sessions-view .message-markdown')?.textContent === '**Fixture** <img src=x>'")
-        self.assertFalse(javascript("Boolean(document.querySelector('.sessions-view .message-markdown :is(strong, img)'))"))
+        self.assertIs(javascript("Boolean(document.querySelector('.sessions-view .message-markdown :is(strong, img)'))"), False)
         pill = "document.querySelector('.sessions-view .session-tool')"
         preview = "document.querySelector('.sessions-view .session-tool-preview')"
         wait_for(f"{pill}?.textContent === 'tool-call'")
@@ -398,14 +404,7 @@ class WorkspaceTests(unittest.TestCase):
         window.show()
         window.load_workspace()
 
-        def javascript(source):
-            return run_javascript(window.web_view.page(), source)
-
-        def wait_for(source):
-            deadline = monotonic() + 6
-            while not javascript(source):
-                self.assertLess(monotonic(), deadline, source)
-                QTest.qWait(20)
+        javascript, wait_for = page_controls(lambda: window.web_view.page(), 6)
 
         wait_for("document.querySelector('#workspace-sidebar-toggle')?.disabled === false")
         javascript("document.querySelector('#workspace-sidebar-toggle').click()")
@@ -617,8 +616,8 @@ class WorkspaceTests(unittest.TestCase):
         toggle = "document.querySelector('.web-viewer-toolbar-toggle')"
         wait_js(f"!!{viewer}")
         self.assertEqual(javascript(f"{viewer}.querySelectorAll('.web-viewer-toolbar').length"), 1)
-        self.assertFalse(javascript(f"!!{viewer}.querySelector('select')"))
-        self.assertFalse(javascript(f"!!{toolbar}.querySelector('a')"))
+        self.assertIs(javascript(f"!!{viewer}.querySelector('select')"), False)
+        self.assertIs(javascript(f"!!{toolbar}.querySelector('a')"), False)
         wait_js(f"{toggle}?.getAttribute('aria-expanded') === 'true'")
 
         def click(control):
@@ -703,7 +702,7 @@ class WorkspaceTests(unittest.TestCase):
         wait_js(f"!{menu}.matches(':popover-open')")
         javascript("document.querySelector('#open-navigation').click()")
         wait_js("!!document.querySelector('.navigation-catalog [data-module=webViewer]')")
-        self.assertFalse(javascript("""!!document.querySelector('.navigation-catalog [data-module^="web-site-"]')"""))
+        self.assertIs(javascript("""!!document.querySelector('.navigation-catalog [data-module^="web-site-"]')"""), False)
         dock = "document.querySelector('#workspace-dock [aria-label=\"Open Pinned site\"]')"
         sidebar = f"""document.querySelector('#workspace-sidebar [data-panel="{pinned_site["id"]}"]')"""
         wait_js(f"!!{dock} && !!{sidebar}")
@@ -780,14 +779,7 @@ class WorkspaceTests(unittest.TestCase):
         window.show()
         window.load_workspace()
 
-        def javascript(source):
-            return run_javascript(window.web_view.page(), source)
-
-        def wait_for(source):
-            deadline = monotonic() + 6
-            while not javascript(source):
-                self.assertLess(monotonic(), deadline, source)
-                QTest.qWait(20)
+        javascript, wait_for = page_controls(lambda: window.web_view.page(), 6)
 
         wait_for("document.querySelector('#workspace-sidebar-toggle')?.disabled === false")
         javascript("document.querySelector('#workspace-sidebar-toggle').click()")
@@ -837,14 +829,7 @@ class WorkspaceTests(unittest.TestCase):
         window.show()
         window.load_workspace()
 
-        def javascript(source):
-            return run_javascript(window.web_view.page(), source)
-
-        def wait_for(source):
-            deadline = monotonic() + 8
-            while not javascript(source):
-                self.assertLess(monotonic(), deadline, source)
-                QTest.qWait(20)
+        javascript, wait_for = page_controls(lambda: window.web_view.page(), 8)
 
         wait_for("Boolean(document.querySelector('.code-graph-controls button[type=submit]'))")
         javascript("document.querySelector('.code-graph-controls button[type=submit]').click()")
@@ -865,7 +850,7 @@ class WorkspaceTests(unittest.TestCase):
         javascript("document.querySelector('.code-graph-items button').click()")
         wait_for("document.querySelector('.code-graph-source mark')?.textContent.includes('from .helper import reply')")
         self.assertEqual(javascript("document.querySelectorAll('.code-graph canvas').length"), 1)
-        self.assertFalse(javascript("document.querySelector('.code-graph-source').textContent.includes('uncommitted')"))
+        self.assertIs(javascript("document.querySelector('.code-graph-source').textContent.includes('uncommitted')"), False)
 
     @unittest.skipIf(WorkspaceWindow is None, "Install the Monitor runtime to check the embedded window")
     def test_native_bases_edits_notes_and_layout_and_shows_saved_views(self):
@@ -944,14 +929,7 @@ views:
         window.show()
         window.load_workspace()
 
-        def javascript(source):
-            return run_javascript(window.web_view.page(), source)
-
-        def wait_for(source):
-            deadline = monotonic() + 8
-            while not javascript(source):
-                self.assertLess(monotonic(), deadline, source)
-                QTest.qWait(20)
+        javascript, wait_for = page_controls(lambda: window.web_view.page(), 8)
 
         wait_for("document.querySelector('.bases tbody td button')?.textContent === 'a.md'")
         self.assertEqual(javascript("document.querySelectorAll('.bases tbody tr').length"), 2)
@@ -1183,18 +1161,11 @@ views:
         window.show()
         window.load_workspace()
 
-        def javascript(source):
-            return run_javascript(window.web_view.page(), source)
-
-        def wait_for(source):
-            deadline = monotonic() + 8
-            while not javascript(source):
-                self.assertLess(monotonic(), deadline, source)
-                QTest.qWait(20)
+        javascript, wait_for = page_controls(lambda: window.web_view.page(), 8)
 
         wait_for("document.querySelector('.bases tbody td:nth-child(3)')?.textContent === 'Active'")
         self.assertEqual(javascript("document.querySelector('.bases tbody strong')?.textContent"), "Safe")
-        self.assertFalse(javascript("document.querySelector('.bases tbody')?.textContent.includes('hidden')"))
+        self.assertIs(javascript("document.querySelector('.bases tbody')?.textContent.includes('hidden')"), False)
         wait_for("document.querySelector('.bases-formula-icon use')?.getBBox().width > 0")
         wait_for("document.querySelector('.bases-formula-image')?.naturalWidth > 0")
         javascript("""{
@@ -1246,7 +1217,7 @@ views:
         endpoint = "/api/tasks"
         self.request("PUT", endpoint, {"action": "open-inbox"})
         self.server.tasks.inbox.write_text("Capture this once", encoding="utf-8")
-        with patch("voice_harness.workspace_app.publish_documents", side_effect=OSError("Fixture output error")):
+        with patch("voice_harness.task_commands.publish_documents", side_effect=OSError("Fixture output error")):
             code, result = self.request("PUT", endpoint, {"action": "process-inbox"})
         self.assertEqual((code, result["added"]), (200, 1))
         self.assertIn("Markdown", result["warning"])
@@ -1280,11 +1251,7 @@ views:
         window.load_workspace()
         page = window.web_view.page()
 
-        def wait_for(source):
-            deadline = monotonic() + 10
-            while not run_javascript(page, source):
-                self.assertLess(monotonic(), deadline, source)
-                QTest.qWait(20)
+        _, wait_for = page_controls(lambda: page, 10)
 
         def click(label):
             expr = f"[...document.querySelectorAll('.kin-tell button')].find(b => b.textContent === '{label}')"
@@ -1351,11 +1318,7 @@ views:
         window.load_workspace()
         page = window.web_view.page()
 
-        def wait_for(source):
-            deadline = monotonic() + 8
-            while not run_javascript(page, source):
-                self.assertLess(monotonic(), deadline, source)
-                QTest.qWait(20)
+        _, wait_for = page_controls(lambda: page, 8)
 
         wait_for(f"document.querySelector('.hannah-task-copy strong')?.textContent === {json.dumps(title)}")
         self.assertEqual(run_javascript(page, "document.querySelectorAll('.hannah-task-list img').length"), 0)
@@ -1376,14 +1339,7 @@ views:
         window.show()
         window.load_workspace()
 
-        def javascript(source):
-            return run_javascript(window.web_view.page(), source)
-
-        def wait_for(source):
-            deadline = monotonic() + 8
-            while not javascript(source):
-                self.assertLess(monotonic(), deadline, source)
-                QTest.qWait(20)
+        javascript, wait_for = page_controls(lambda: window.web_view.page(), 8)
 
         def click(label, selector="button"):
             return javascript(f"[...document.querySelectorAll({json.dumps(selector)})]"
@@ -1630,6 +1586,11 @@ views:
             return editor.change({"action": "save", "document": opened["document"],
                                   "revision": opened["revision"], "text": text})
 
+        with patch.object(Path, "home", return_value=project), document_lock(note):
+            with patch("tempfile.tempdir", str(project)), self.assertRaisesRegex(VoiceError, "Another operation"):
+                with document_lock(note):
+                    self.fail("Changing TEMP bypassed the editor lock.")
+
         with patch("voice_harness.workspace_documents.replace_document", side_effect=held_replace), ThreadPoolExecutor(1) as pool:
             write = pool.submit(save, first, one, "First draft")
             try:
@@ -1719,14 +1680,7 @@ views:
         window.show()
         window.load_workspace()
 
-        def javascript(source):
-            return run_javascript(window.web_view.page(), source)
-
-        def wait_for(source):
-            deadline = monotonic() + 8
-            while not javascript(source):
-                self.assertLess(monotonic(), deadline, source)
-                QTest.qWait(20)
+        javascript, wait_for = page_controls(lambda: window.web_view.page(), 8)
 
         notice = "document.querySelector('.explorer-toolbar p')?.textContent"
         wait_for(f"{notice} === 'Temporary explorer open error.'")
@@ -1840,14 +1794,7 @@ views:
         window.show()
         window.load_workspace()
 
-        def javascript(source):
-            return run_javascript(window.web_view.page(), source)
-
-        def wait_for(source):
-            deadline = monotonic() + 8
-            while not javascript(source):
-                self.assertLess(monotonic(), deadline, source)
-                QTest.qWait(20)
+        javascript, wait_for = page_controls(lambda: window.web_view.page(), 8)
 
         def edit(selector, value):
             return javascript(f"""(() => {{
@@ -2036,14 +1983,7 @@ views:
         window.show()
         window.load_workspace()
 
-        def javascript(source):
-            return run_javascript(window.web_view.page(), source)
-
-        def wait_for(source):
-            deadline = monotonic() + 8
-            while not javascript(source):
-                self.assertLess(monotonic(), deadline, source)
-                QTest.qWait(20)
+        javascript, wait_for = page_controls(lambda: window.web_view.page(), 8)
 
         wait_for("document.querySelector('.supernote-browse button')?.disabled === false")
         device.list_folder.assert_not_called()
@@ -2078,7 +2018,7 @@ views:
             finish_render.set()
         wait_for("document.querySelector('.supernote-page')?.naturalWidth === 1"
                  " && document.querySelector('.supernote-recognition p').textContent === '<img> Synthetic page 1'")
-        self.assertFalse(javascript("!!document.querySelector('.supernote-recognition img')"))
+        self.assertIs(javascript("!!document.querySelector('.supernote-recognition img')"), False)
         preview = self.request("GET", "/api/supernote")[1]["preview"]
         endpoint = f"/api/supernote/page/{preview['id']}/{preview['revision']}/0"
         self.assertEqual(self.request("GET", endpoint, auth=False)[0], 403)
@@ -2142,14 +2082,7 @@ views:
         window.show()
         window.load_workspace()
 
-        def javascript(source):
-            return run_javascript(window.web_view.page(), source)
-
-        def wait_for(source):
-            deadline = monotonic() + 6
-            while not javascript(source):
-                self.assertLess(monotonic(), deadline, source)
-                QTest.qWait(20)
+        javascript, wait_for = page_controls(lambda: window.web_view.page(), 6)
 
         log_text = '[role="tabpanel"][data-view="log"] .empty'
         text_height = f"document.querySelector({json.dumps(log_text)})?.getBoundingClientRect().height"
@@ -2200,14 +2133,7 @@ views:
         window.show()
         window.load_workspace()
 
-        def javascript(source):
-            return run_javascript(window.web_view.page(), source)
-
-        def wait_for(source):
-            deadline = monotonic() + 8
-            while not javascript(source):
-                self.assertLess(monotonic(), deadline, source)
-                QTest.qWait(20)
+        javascript, wait_for = page_controls(lambda: window.web_view.page(), 8)
 
         wait_for("!!document.querySelector('[data-panel=tiny][data-frame-only]') && "
                  "!!document.querySelector('[data-view=wide] .explorer-tree button') && "
@@ -2255,7 +2181,7 @@ views:
             wait_for(f"Math.abs(zoomFixtures.{panel}.panel.getBoundingClientRect().width - {initial_width}) < 1")
             self.assertEqual(javascript(f"zoomFixtures.{panel}.switches"), 2 if panel == "tiny" else 0)
             if panel == "tiny":
-                self.assertFalse(javascript("zoomFixtures.tiny.reflowedBeforeIcon"))
+                self.assertIs(javascript("zoomFixtures.tiny.reflowedBeforeIcon"), False)
                 self.assertTrue(javascript("getComputedStyle(zoomFixtures.tiny.surface).display === 'none'"))
                 javascript("zoomFixtures.tiny.exitWidth = null")
         self.assertEqual(javascript("zoomFixtures.tiny.hiddenWrites"), 0)
@@ -2635,14 +2561,7 @@ views:
         window.load_workspace()
         page = window.web_view.page()
 
-        def javascript(source):
-            return run_javascript(page, source)
-
-        def wait_for(source):
-            deadline = monotonic() + 6
-            while not javascript(source):
-                self.assertLess(monotonic(), deadline, source)
-                QTest.qWait(20)
+        javascript, wait_for = page_controls(lambda: page, 6)
 
         def point_for(expression):
             x, y = javascript(f"{{ const rect = ({expression}).getBoundingClientRect(); "
@@ -2744,8 +2663,8 @@ views:
         wait_for(f"{desktop}?.getBoundingClientRect().left > {divider}.getBoundingClientRect().left")
         QTest.mouseMove(browser, point_for(desktop), 30)
         self.assertTrue(javascript(f"{desktop_toggle}.getAttribute('aria-pressed') === 'true'"))
-        self.assertFalse(javascript("!!document.querySelector('[role=tab][data-type=desktopTile]') || "
-                                    "!!navButton('Open Desktop Tile')"))
+        self.assertIs(javascript("!!document.querySelector('[role=tab][data-type=desktopTile]') || "
+                                    "!!navButton('Open Desktop Tile')"), False)
         javascript("document.querySelector('#workspace-name').click()")
         wait_for("""{ const button = document.querySelector('#choose-workspace-wallpaper');
             const rect = button.getBoundingClientRect();
@@ -2934,14 +2853,7 @@ views:
         window.load_workspace()
         browser = window.web_view.focusProxy()
 
-        def javascript(source):
-            return run_javascript(window.web_view.page(), source)
-
-        def wait_for(source):
-            deadline = monotonic() + 6
-            while not javascript(source):
-                self.assertLess(monotonic(), deadline, source)
-                QTest.qWait(20)
+        javascript, wait_for = page_controls(lambda: window.web_view.page(), 6)
 
         def center(target):
             x, y = javascript(f"""{{ const box = document.querySelector('{target}').getBoundingClientRect();
@@ -3033,11 +2945,7 @@ views:
         focus = "document.querySelector('#workspace [data-view=nodes] .focus-view:not([hidden])')"
         camera = "parseFloat(document.querySelector('.minimap-camera')?.style.width)"
 
-        def wait_for(source):
-            deadline = monotonic() + 6
-            while not run_javascript(page, source):
-                self.assertLess(monotonic(), deadline, source)
-                QTest.qWait(20)
+        _, wait_for = page_controls(lambda: page, 6)
 
         wait_for(f"!!{focus} && {camera} === 70")
         run_javascript(page, f"{focus}.click()")
@@ -3083,8 +2991,8 @@ views:
 
         bar_heights = """[...document.querySelectorAll('.masthead, .workspace-status-bar')]
             .map(bar => bar.getBoundingClientRect().height)"""
-        wait_until(lambda: run_javascript(page, "!document.querySelector('#open-navigation')?.disabled "
-                                               "&& !!document.querySelector('#workspace > .trellis')"))
+        _, wait_for = page_controls(lambda: page)
+        wait_for("!document.querySelector('#open-navigation')?.disabled && !!document.querySelector('#workspace > .trellis')")
         self.assertEqual(run_javascript(page, bar_heights), [32, 32])
         run_javascript(page, "window.fullscreenFixture = document.querySelector('#workspace > .trellis');")
         normal_size = window.size()
@@ -3118,14 +3026,7 @@ views:
         window.load_workspace()
         page = window.web_view.page()
 
-        def javascript(source):
-            return run_javascript(page, source)
-
-        def wait_for(source):
-            deadline = monotonic() + 8
-            while not javascript(source):
-                self.assertLess(monotonic(), deadline, source)
-                QTest.qWait(20)
+        javascript, wait_for = page_controls(lambda: page, 8)
 
         surface = "document.querySelector('[data-trellis-part=surface][data-view=sessions]')"
         wait_for(f"{surface}?.getBoundingClientRect().width > 0 && "
@@ -3171,28 +3072,22 @@ views:
         window = WorkspaceWindow(self.server.origin, self.server.token, self.app)
         self.addCleanup(sip.delete, window)
         window.show()
-        window.load_workspace()
         page = window.web_view.page()
-
-        def javascript(source):
-            return run_javascript(page, source)
+        loaded = []
+        window.web_view.loadFinished.connect(loaded.append)
+        javascript, wait_for = page_controls(lambda: page, 5)
 
         with patch("PyQt6.QtGui.QDesktopServices.openUrl") as open_url:
             deadline = monotonic() + 10
+            window.load_workspace()
             while monotonic() < deadline:
-                if javascript("document.querySelector('#theme')?.disabled === false"):
+                if loaded and loaded[-1] and javascript("document.querySelector('#theme')?.disabled === false"):
                     break
                 QTest.qWait(10)
             else:
                 self.fail("Trellis did not initialize in the embedded Monitor window")
             open_url.assert_not_called()
         self.assertTrue(javascript("!!document.querySelector('#workspace > .trellis[data-has-stage]')"))
-
-        def wait_for(source):
-            deadline = monotonic() + 5
-            while not javascript(source):
-                self.assertLess(monotonic(), deadline, source)
-                QTest.qWait(20)
 
         def open_panel(name):
             if javascript("document.querySelector('#workspace-sidebar').hidden"):
@@ -3284,27 +3179,18 @@ views:
                                     "button => button.lastChild.textContent)"), ["SST", "TTS", "Voice cloning"])
         expected = ["Nodes", "Processes", "Timeline", "Log", "Diagnostics", "Routing", "Settings", "JevOS",
                     "File Explorer", "Bases", "Code Graph", "Supernote", "OCR", "Web Viewer", "Music Player",
-                    "Kindroid Hannah", "dB Meters", "Profile", "Sound Control", "Local Model", "Cloud Model",
+                    "Kindroid Hannah", "Kin Tell", "dB Meters", "Profile", "Sound Control", "Local Model", "Cloud Model",
                     "SST", "TTS", "Voice cloning",
                     "Hermes Chat", "Hermes Settings", "New Codex panel", "Session Manager", "Agent Skills",
-                    "Inbox", "Tasks", "Task Settings", "Color Themes"]
-        self.assertEqual(javascript("Array.from(document.querySelectorAll('#workspace-sidebar .launcher'), "
-                                    "button => button.lastChild.textContent)"), expected)
+                    "Inbox", "Tasks", "Hannah Tasks", "Task Settings", "Color Themes"]
+        with self.subTest(contract="sidebar order"):
+            self.assertEqual(javascript("Array.from(document.querySelectorAll('#workspace-sidebar .launcher'), "
+                                        "button => button.lastChild.textContent)"), expected)
         for name in expected:
-            self.assertTrue(open_panel(name), name)
+            with self.subTest(launcher=name):
+                self.assertTrue(open_panel(name), name)
         self.assertTrue(open_panel("New Codex panel"))
         self.assertEqual(javascript("document.querySelectorAll('.codex-panel').length"), 2)
-        markdown = json.dumps("# Heading\n\n**Bold and *italic***\n\n<img src=x>\n\n- One\n- Two")
-        javascript(
-            "import(new URL('/session_markdown.js', location.href).href).then(({renderMarkdown}) => {"
-            "const bubble = document.createElement('div');"
-            f"renderMarkdown(bubble, {markdown});"
-            "window.fixtureMarkdown = bubble.querySelector('h1')?.textContent === 'Heading'"
-            " && bubble.querySelector('strong em')?.textContent === 'italic'"
-            " && bubble.querySelectorAll('li').length === 2"
-            " && bubble.textContent.includes('<img src=x>') && !bubble.querySelector('img');"
-            "}); true")
-        wait_for("window.fixtureMarkdown === true")
         wait_for("document.querySelector('[data-view=colorThemes] .theme-picker button')?.offsetWidth > 0")
         self.assertEqual(javascript("document.querySelectorAll('.theme-picker button').length"), 9)
         javascript("""Array.from(document.querySelectorAll('.theme-picker button'))
@@ -3380,14 +3266,7 @@ views:
 
         window = open_window()
 
-        def javascript(source):
-            return run_javascript(window.web_view.page(), source)
-
-        def wait_for(source):
-            deadline = monotonic() + 5
-            while not javascript(source):
-                self.assertLess(monotonic(), deadline, source)
-                QTest.qWait(20)
+        javascript, wait_for = page_controls(lambda: window.web_view.page(), 5)
 
         def wait_for_resume():
             deadline = monotonic() + 5
@@ -3526,7 +3405,7 @@ views:
 
         load_workspace("Calls")
         wait_for(live_fit)
-        self.assertFalse(javascript("!!document.querySelector('#workspace [data-view=diagnostics]')"))
+        self.assertIs(javascript("!!document.querySelector('#workspace [data-view=diagnostics]')"), False)
         self.assertIsNone(self.request("GET", endpoint)[1]["resume"])
         open_panel("Diagnostics")
         javascript("""document.querySelector('#workspace-name').click();
@@ -3541,7 +3420,7 @@ views:
                  "document.querySelector('#workspace-name span').textContent === 'Custom'")
         load_workspace("Default")
         wait_for("document.querySelector('#workspace-name span').textContent === 'Default'")
-        self.assertFalse(javascript("!!document.querySelector('#workspace [data-view=diagnostics]')"))
+        self.assertIs(javascript("!!document.querySelector('#workspace [data-view=diagnostics]')"), False)
         revision = self.request("GET", endpoint)[1]["revision"]
         self.assertEqual(self.request("PUT", endpoint, {"revision": revision, "save_map": board})[0], 200)
         open_panel("Diagnostics")
@@ -3565,7 +3444,7 @@ views:
 
         load_workspace("Calls")
         wait_for(live_fit)
-        self.assertFalse(javascript("!!document.querySelector('#workspace [data-view=diagnostics]')"))
+        self.assertIs(javascript("!!document.querySelector('#workspace [data-view=diagnostics]')"), False)
         javascript(save_current)
         wait_for("document.querySelector('#workspace-save-status').textContent === 'Workspace saved.'")
         page = window.web_view.page()
@@ -3600,20 +3479,13 @@ views:
         window.load_workspace()
         page = window.web_view.page()
 
-        def javascript(source):
-            return run_javascript(page, source)
-
-        def wait_for(source):
-            deadline = monotonic() + 5
-            while not javascript(source):
-                self.assertLess(monotonic(), deadline, source)
-                QTest.qWait(20)
+        javascript, wait_for = page_controls(lambda: page, 5)
 
         wait_for("document.querySelector('#open-navigation')?.disabled === false")
         self.assertTrue(javascript("""document.querySelector('.masthead #workspace-sidebar-toggle')
             .nextElementSibling.matches('#open-navigation[aria-label="Open Navigation"]')"""))
-        self.assertFalse(javascript("""!!document.querySelector('#open-modules, #workspace-sidebar #open-navigation')
-            || /Voice Harness|Monitor workspace/i.test(document.querySelector('.masthead').textContent)"""))
+        self.assertIs(javascript("""!!document.querySelector('#open-modules, #workspace-sidebar #open-navigation')
+            || /Voice Harness|Monitor workspace/i.test(document.querySelector('.masthead').textContent)"""), False)
         self.assertEqual(reads.call_count, 0)
         javascript("""window.navigationRequests = [];
             const fetchOriginal = window.fetch;
@@ -3800,3 +3672,23 @@ views:
         self.assertEqual(self.request("GET", "/api/workspaces", auth=False)[0], 403)
         self.assertEqual(self.request("PUT", "/api/workspaces", {}, auth=False)[0], 403)
         self.assertEqual(self.monitor.commands, [])
+
+    @unittest.skipIf(WorkspaceWindow is None, "Install the Monitor runtime to check the embedded window")
+    def test_session_markdown_formats_text_without_interpreting_html(self):
+        window = WorkspaceWindow(self.server.origin, self.server.token, self.app)
+        self.addCleanup(sip.delete, window)
+        window.show()
+        window.load_workspace()
+        javascript, wait_for = page_controls(lambda: window.web_view.page())
+        wait_for("document.querySelector('#theme')?.disabled === false")
+        markdown = json.dumps("# Heading\n\n**Bold and *italic***\n\n<img src=x>\n\n- One\n- Two")
+        javascript(
+            "import(new URL('/session_markdown.js', location.href).href).then(({renderMarkdown}) => {"
+            "const bubble = document.createElement('div');"
+            f"renderMarkdown(bubble, {markdown});"
+            "window.fixtureMarkdown = bubble.querySelector('h1')?.textContent === 'Heading'"
+            " && bubble.querySelector('strong em')?.textContent === 'italic'"
+            " && bubble.querySelectorAll('li').length === 2"
+            " && bubble.textContent.includes('<img src=x>') && !bubble.querySelector('img');"
+            "}); true")
+        wait_for("window.fixtureMarkdown === true")

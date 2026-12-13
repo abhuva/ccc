@@ -7,6 +7,12 @@ from uuid import uuid4
 from .work_types import ArtifactRef, DataGrant, Lineage, WorkRequest
 
 
+RECENT = """
+    SELECT id, json_extract(request, '$.capability'), status, owner, turn
+    FROM work ORDER BY status IN ('queued', 'running', 'cancelling') DESC, rowid DESC LIMIT ?
+"""
+
+
 @dataclass(frozen=True)
 class Work:
     scope: Lineage
@@ -75,12 +81,23 @@ class WorkStore:
                 WHERE id = ? AND status = 'queued'
             """, (worker, json.dumps(asdict(profile)), work.scope.job_id)).rowcount == 1
 
+    def dispatch(self, scope, child, node, capability, deadline):
+        with self.state.connect() as db:
+            db.execute("INSERT INTO dispatch VALUES (?, ?, ?, ?, ?, ?, 'submitted')",
+                       (child, scope.job_id, node, capability, scope.turn_id, deadline))
+
+    def remote_state(self, child, status):
+        with self.state.connect() as db:
+            db.execute("UPDATE dispatch SET state=? WHERE child=?", (status, child))
+
+    def outstanding(self, limit=10):
+        with self.state.connect() as db:
+            return db.execute("SELECT child, capability, state, node, turn FROM dispatch "
+                              "WHERE state IN ('stop requested','stop unconfirmed') LIMIT ?", (limit,)).fetchall()
+
     def recent(self, limit=50):
         with self.state.connect() as db:
-            return db.execute("""
-                SELECT id, json_extract(request, '$.capability'), status, owner, turn
-                FROM work ORDER BY status IN ('queued', 'running', 'cancelling') DESC, rowid DESC LIMIT ?
-            """, (limit,)).fetchall()
+            return db.execute(RECENT, (limit,)).fetchall()
 
     def status(self, ident):
         with self.state.connect() as db:

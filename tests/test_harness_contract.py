@@ -137,6 +137,34 @@ class HarnessContractTests(unittest.TestCase):
         self.assertEqual(restarted.queue.status(repeatable.scope.job_id), "queued")
         self.assertEqual(restarted.queue.status(effect.scope.job_id), "interrupted")
 
+    def test_remote_dispatch_does_not_hold_local_model_capacity(self):
+        entered, release = Event(), Event()
+        self.harness.admission = Admission(lambda: SMALL.memory, headroom_bytes=0)
+        self.assertIsNotNone(self.harness.admission.blocker(SMALL, (SMALL,), interactive=False))
+
+        def hold(*_):
+            entered.set()
+            release.wait(3)
+
+        dispatch = WorkerSpec("office", {"remote": hold}, lambda _: ResourceProfile(0, 0, 0),
+                              dispatch_node="office")
+        remote = self.harness.submit_work(WorkRequest("remote"))
+        self.harness.submit_work(WorkRequest("remote"))
+        local = self.harness.submit_work(WorkRequest("analysis"))
+        with ThreadPoolExecutor(1) as pool:
+            running = pool.submit(self.harness.run_next, dispatch)
+            try:
+                self.assertTrue(entered.wait(2))
+                self.assertIsNone(self.harness.run_next(dispatch))
+                competing = self.worker(hold, capability="remote")
+                with self.assertRaisesRegex(ValueError, "cannot reserve"):
+                    self.harness.run_next(WorkerSpec("other", competing.capabilities, competing.estimate,
+                                                     dispatch_node="other"))
+                self.assertEqual(self.harness.run_next(self.worker(lambda *_: None)), local)
+            finally:
+                release.set()
+            self.assertEqual(running.result(2), remote)
+
     def test_claims_enforce_headroom_and_explicit_cloud_budgets(self):
         harness = Harness(self.state, admission=Admission(
             lambda: 1000, headroom_bytes=800, remote_requests=1, remote_cost_microunits=8,

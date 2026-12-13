@@ -9,7 +9,9 @@ import os
 from pathlib import Path
 import re
 import sqlite3
-from threading import Thread
+from collections import deque
+from time import monotonic
+from threading import BoundedSemaphore, Thread
 
 from .contracts import VoiceError
 from .hannah_tasks import HannahTasks
@@ -23,9 +25,34 @@ TOKEN = re.compile(r"[A-Za-z0-9_-]{32,128}")
 class HannahTasksServer(ThreadingHTTPServer):
     daemon_threads = True
 
+    def process_request(self, request, client_address):
+        # The listener accepts on one thread. Never queue another handler
+        # while callers are holding all available slots.
+        now = monotonic()
+        while self.arrivals and self.arrivals[0] <= now - 60:
+            self.arrivals.popleft()
+        if len(self.arrivals) >= self.rate or not self.slots.acquire(blocking=False):
+            self.shutdown_request(request)
+            return
+        self.arrivals.append(now)
+        try:
+            super().process_request(request, client_address)
+        except Exception:
+            self.slots.release()
+            raise
+
+    def process_request_thread(self, request, client_address):
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self.slots.release()
+
     def __init__(self, state, port, token, *, operator=False):
         if not TOKEN.fullmatch(token):
             raise ValueError("Each Hannah Tasks listener needs a random URL-safe token of 32–128 characters.")
+        self.arrivals = deque()
+        self.slots = BoundedSemaphore(16)
+        self.rate = 600 if operator else 120
         self.authorization = ("Bearer " + token).encode("ascii")
         self.tasks = HannahTasks(state)
         self.operator = operator
@@ -91,7 +118,7 @@ class HannahTasksHandler(BaseHTTPRequestHandler):
             return self.reply(503, {"error": "Hannah Tasks is unavailable."})
         if not self.server.operator and "task" in result:
             task = result["task"]
-            result = {"task": {field: task[field] for field in ("id", "title", "due", "done")}}
+            result = {"task": {field: task[field] for field in ("id", "title", "due", "done", "revision")}}
         return self.reply(200, result)
 
 

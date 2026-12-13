@@ -44,7 +44,9 @@ class Workers:
                           "session": work.scope.job_id}
             return artifacts.save_result(json.dumps(answer).encode())
 
-        return work, WorkerSpec("fixture", {kind: run}, lambda _: ResourceProfile(0, 0, 1)), False
+        remote = kind == "report"
+        return work, WorkerSpec("fixture", {kind: run}, lambda _: ResourceProfile(0, 0, 0 if remote else 1),
+                                dispatch_node="office" if remote else None), False
 
     @staticmethod
     def plan():
@@ -181,6 +183,36 @@ class TaskTests(unittest.TestCase):
         self.assertEqual(self.store.inbox.read_text("utf-8"), "Keep this note")
         self.assertEqual(self.store.process_inbox(), {"added": 1})
 
+    def test_stop_commits_during_document_write_and_retains_new_revision(self):
+        from voice_harness.task_documents import markdown
+        self.rules(model="fixture")
+        self.store.capture("Check the fixture")
+        task, _, _ = self.runner.next_task()
+        self.store.stage(task["id"], task["attempt"]["id"], "Reading the fixture")
+        entered, release = Event(), Event()
+
+        def slow(*args):
+            entered.set()
+            release.wait(4)
+            return markdown(*args)
+
+        with patch("voice_harness.task_documents.markdown", slow):
+            writer = Thread(target=publish_documents, args=(self.store,))
+            writer.start()
+            try:
+                self.assertTrue(entered.wait(2))
+                self.change(task, "stop", attempt=task["attempt"]["id"])
+                self.assertEqual(self.rows()[0]["state"], "cancelling")
+            finally:
+                release.set()
+                writer.join(3)
+        publish_documents(self.store)
+        path = self.store.documents / (task["id"] + ".md")
+        self.assertIn("· cancelling", path.read_text("utf-8"))
+        with patch("voice_harness.task_documents.markdown") as render:
+            publish_documents(self.store)
+            render.assert_not_called()
+
     def test_inbox_retries_document_publication_without_recapturing(self):
         self.store.inbox.write_text("Keep this inbox note", "utf-8")
         self.runner.scan()
@@ -271,6 +303,22 @@ class TaskTests(unittest.TestCase):
         self.assertIsNone(self.runner.next_task())
         self.assertIn("acceptance criteria before running", document.read_text("utf-8"))
 
+    def test_child_state_refreshes_parent_and_blocked_links(self):
+        self.store.capture("A parent")
+        self.change(self.rows()[0], "subtask", title="A child")
+        parent, child = self.rows()
+        dependency = self.store.change({"action": "add", "title": "Prerequisite"})["id"]
+        self.change(child, "dependency", dependency=dependency, add=True)
+        document = publish_documents(self.store, parent["id"])
+        child = self.store.detail(child["id"])
+        self.change(child, "ready")
+        updated = self.store.detail(child["id"])
+        self.assertNotEqual(updated["state"], child["state"])
+        publish_documents(self.store)
+        for key in (parent["id"], dependency):
+            content = document.with_name(key + ".md").read_text("utf-8")
+            self.assertIn(f"A child · {updated['state']}", content)
+
     def test_explicit_child_dependency_is_shown_once(self):
         self.store.capture("A parent")
         self.change(self.rows()[0], "subtask", title="A child")
@@ -297,7 +345,7 @@ class TaskTests(unittest.TestCase):
         self.assertIsNone(self.runner.next_task())
         self.change(report, "accept")
         self.assertEqual(self.complete_next()["attempt"]["kind"], "patch")
-        self.assertEqual(self.workers.calls[-1][2], "Timing finding.")
+        self.assertEqual(self.workers.calls[-1][2], f"Job {report['results'][0]['job']} · {'a' * 40}\nTiming finding.")
         fix = self.rows()[2]
         self.change(fix, "note", text="Follow-up check from Marc.")
         with self.assertRaisesRegex(VoiceError, "changed"):
@@ -310,10 +358,94 @@ class TaskTests(unittest.TestCase):
         self.change(self.rows()[2], "accept")
         self.assertEqual(self.rows()[0]["display"], "needs_review")
 
-    def test_model_output_cannot_change_worker_authority(self):
+    def test_run_approval_is_bound_to_the_task_revision_and_execution_rules(self):
+        self.rules()
+        for change in ("task", "repository"):
+            with self.subTest(change=change):
+                key = self.store.change({"action": "add", "title": "Check", "description": "Check",
+                                         "acceptance": "Report", "kind": "report", "project": "Fixture",
+                                         "priority": 1, "automatic": False})["id"]
+                row = lambda: next(item for item in self.rows() if item["id"] == key)
+                self.change(row(), "run")
+                if change == "task":
+                    self.change(row(), "edit", kind="feature", automatic=False, title="Check",
+                                description="Check", acceptance="Report", project="Fixture", priority=1)
+                else:
+                    self.rules(repository=str(self.root / "other"))
+                self.assertIsNone(self.runner.next_task())
+                self.assertEqual(row()["state"], "needs_you")
+                self.assertFalse(self.workers.calls)
+
+    def test_office_wait_allows_independent_work_and_keeps_cancellation_scoped(self):
+        self.rules()
+        for kind in ("report", "fix"):
+            self.store.change({"action": "add", "title": kind, "description": "Check",
+                               "acceptance": "Verified", "kind": kind, "project": "Fixture", "priority": 1})
+            self.change(self.rows()[-1], "run")
+        self.workers.release.clear()
+        self.addCleanup(self.runner.thread.join, 4)
+        self.addCleanup(self.runner.close)
+        self.addCleanup(self.workers.release.set)
+        with patch("voice_harness.task_runner.SCAN_INTERVAL", .025):
+            self.runner.start()
+            deadline = monotonic() + 4
+            while len(self.workers.calls) < 2 and monotonic() < deadline:
+                sleep(.025)
+            self.assertCountEqual([row[0] for row in self.workers.calls], ["report", "patch"])
+            report, fix = self.rows()
+            self.change(report, "stop", attempt=report["attempt"]["id"])
+            while self.rows()[0]["state"] == "cancelling" and monotonic() < deadline:
+                sleep(.025)
+            self.assertEqual(self.harness.queue.status(report["attempt"]["id"]), "cancelled")
+            self.assertEqual(self.harness.queue.status(fix["attempt"]["id"]), "running")
+
+    def test_recovery_never_promises_a_remote_report_stopped(self):
+        self.rules()
+        self.store.change({"action": "add", "title": "Check", "description": "Check",
+                           "acceptance": "Verified", "kind": "report", "project": "Fixture", "priority": 1})
+        self.change(self.rows()[0], "run")
+        task, _, _ = self.runner.next_task()
+        self.change(task, "stop", attempt=task["attempt"]["id"])
+        self.runner.recover()
+        item, = self.rows()
+        self.assertEqual(item["state"], "needs_you")
+        self.assertIn("Office review receipt", item["reason"])
+
+    def test_patch_adapter_declares_cloud_access_and_obeys_host_budget(self):
+        from unittest.mock import Mock
+        from voice_harness.task_workers import TaskWorkers
+        self.rules()
+        self.store.change({"action": "add", "title": "Check", "description": "Check",
+                           "acceptance": "Verified", "kind": "fix", "project": "Fixture", "priority": 1})
+        self.change(self.rows()[0], "run")
+        task, rules, evidence = self.runner.next_task()
+        codex = Mock()
+        codex.run.return_value = {"summary": "Verified"}
+        adapter = TaskWorkers(self.harness, None, codex, None)
+        work, worker, _ = adapter.prepare(task, rules, Mock(), evidence, Event())
+        self.assertTrue(work.request.cloud and worker.cloud and work.request.grants[0].allow_cloud)
+        self.harness.admission.remote_cost_microunits = 0
+        self.harness.admission.remote_requests = 0
+        self.assertIsNone(self.harness.run_next(worker, job_id=work.scope.job_id))
+        codex.run.assert_not_called()
+        self.harness.admission.remote_requests = 1
+        self.assertEqual(self.harness.run_next(worker, job_id=work.scope.job_id), work)
+        codex.run.assert_called_once()
+        self.assertFalse(self.harness.admission.allows_remote(worker.estimate(work)))
+
+    def test_planning_stops_when_automatic_execution_is_disabled(self):
         self.rules(model="fixture")
         self.store.capture("Investigate reconnect.")
-        self.complete_next()
+        plan = self.workers.plan()
+        plan["subtasks"][0].update(requested=True, automatic=True, cloud=True,
+                                   project="Other", repository="unapproved", autoReports=True,
+                                   approval="untrusted")
+        with patch.object(self.workers, "plan", return_value=plan):
+            self.complete_next()
+        report = self.rows()[1]
+        self.assertEqual(report["project"], "Fixture")
+        self.assertFalse(report["requested"])
+        self.assertFalse({"cloud", "repository", "autoReports", "approval"} & report.keys())
         self.assertIsNone(self.runner.next_task())
         self.assertEqual([kind for kind, _, _ in self.workers.calls], ["plan"])
 
@@ -358,6 +490,16 @@ class TaskTests(unittest.TestCase):
         self.assertEqual(len(self.workers.calls), 1)
         self.runner.recover()
         self.assertEqual(len(self.rows()), 3)
+
+    def test_missing_result_does_not_stop_the_next_task(self):
+        self.rules(model="fixture")
+        self.store.capture("First note\n\nSecond note")
+        task, rules, evidence = self.runner.next_task()
+        feedback = self.runner.execute(task, rules, evidence)
+        with patch.object(self.harness.catalog, "read_result", side_effect=FileNotFoundError):
+            self.runner.finish(task, feedback)
+        self.assertIn("needs_you", [row["state"] for row in self.rows()])
+        self.assertNotEqual(self.runner.next_task()[0]["id"], task["id"])
 
     def test_interrupted_attempt_is_visible_and_not_replayed(self):
         self.rules(model="fixture")

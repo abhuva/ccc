@@ -2,7 +2,7 @@
 kind: index
 scope: voice-harness
 status: current
-reviewed: 2026-12-02
+reviewed: 2026-12-13
 ---
 
 # Architecture decisions
@@ -87,3 +87,4 @@ reviewed: 2026-12-02
 | [ADR-078 Bound Kindroid dictation to one message](078-bound-kindroid-dictation.md) | Accepted |
 | [ADR-079 Execute live Kindroid intents locally](079-local-kindroid-intents.md) | Accepted |
 | [ADR-080 Manage Kin Tell at the report owner](080-kin-tell-operator.md) | Accepted |
+| [ADR-081 Bind operator intent to durable work and receipts](081-durable-operator-intent.md) | Accepted |

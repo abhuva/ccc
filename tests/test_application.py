@@ -45,6 +45,19 @@ class ApplicationTests(unittest.TestCase):
         self.assertTrue(self.application.stopped)
         self.application.release_models()
 
+    def test_phone_playback_destination_is_saved_and_applied_to_new_calls(self):
+        self.application.save_output(OutputSettings(muted=False))
+        self.application.save_phone_output("desktop")
+        self.assertEqual(self.settings.load_phone_output(), "desktop")
+
+        phone = PhoneAudio("rtc")
+        with patch("voice_harness.application.CallOperation", return_value=lambda *_: "Done") as factory:
+            self.application.start_call(phone)
+            self.assertIs(factory.call_args.kwargs["phone"], phone)
+            self.assertTrue(factory.call_args.kwargs["desktop_phone_output"])
+            self.assertFalse(factory.call_args.args[1].interrupt)
+            self.assertTrue(self.finished.wait(2))
+
     def test_phone_session_view_identifies_the_latest_saved_reply(self):
         app = self.application
         session = app.sessions.get()
@@ -80,6 +93,26 @@ class ApplicationTests(unittest.TestCase):
         app.configure_session(title="New fixture session", model_id=model)
         with self.assertRaisesRegex(VoiceError, "catalog changed"):
             app.operator_catalog_page("sessions", 32, revision)
+
+    def test_stale_session_cannot_open_a_call_or_create_a_turn(self):
+        app = self.application
+        from voice_harness.completion import GenerationSettings
+        from voice_harness.model_offer import Offer
+        from voice_harness.session_profiles import ModelProfile
+        cloud = app.sessions.get().config.model_id
+        model = app.save_model_profile(ModelProfile.with_local(
+            "Local", Offer("completion", "fixture", "cpu"), GenerationSettings()))
+        app.configure_session(title="Shared", model_id=model)
+        view = app.operator_session()
+        self.assertEqual(view["revision"], app.phone_session_view(view["id"])["revision"])
+        app.configure_session(ident=view["id"], model_id=cloud)
+        self.assertNotEqual(view["revision"], app.operator_session()["revision"])
+        with patch.object(app, "_start") as start:
+            with self.assertRaisesRegex(VoiceError, "destination changed"):
+                app.send_session_text(view["id"], "draft", revision=view["revision"])
+            self.assertFalse(app.start_call(session_id=view["id"], revision=view["revision"]))
+            start.assert_not_called()
+        self.assertIsNone(self.state.pending_delivery())
 
     def test_completion_stop_rejects_a_replaced_job(self):
         app = self.application
@@ -173,6 +206,15 @@ class ApplicationTests(unittest.TestCase):
         self.assertEqual(len({workflow for workflow, _ in observed}), 3)
         self.assertIsNone(self.state.pending_delivery())
 
+    def test_repeated_delivery_review_cannot_acknowledge_the_next_turn(self):
+        for turn in ("first", "second"):
+            self.state.claim_delivery(turn, destination="Fixture", allow_unresolved=True)
+            self.state.mark_delivery_uncertain(turn)
+        reviewed = self.application.controls().delivery_id
+        for _ in range(2):
+            self.application.acknowledge_delivery(reviewed)
+        self.assertEqual(self.state.unresolved_deliveries(), ("second",))
+
     def test_phone_starts_with_unresolved_delivery_after_restart(self):
         self.state.claim_delivery("uncertain-fixture")
         app = Application(self.settings, Harness(State(self.settings.local)))
@@ -187,7 +229,7 @@ class ApplicationTests(unittest.TestCase):
             self.assertTrue(phone.finished.wait(2))
         self.assertEqual(app.harness.state.pending_delivery(), "uncertain-fixture")
         self.assertFalse(app.controls().can_call)
-        app.acknowledge_delivery()
+        app.acknowledge_delivery(app.controls().delivery_id)
         self.assertTrue(app.controls().can_call)
 
     def test_startup_loads_local_session_without_reading_provider_history(self):

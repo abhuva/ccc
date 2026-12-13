@@ -189,6 +189,9 @@ class WindowTests(unittest.TestCase):
         chat.prompt.setText("Follow up")
         chat.send.click()
         self.wait_for(lambda: chat.run_id == "run_2")
+        self.assertEqual(requests[1][0]["input"], "Follow up")
+        self.assertNotEqual(requests[0][2], requests[1][2])
+        self.assertEqual(requests[1][2], chat.runtime.claim)
         self.assertEqual(requests[1][0]["conversation_history"], [
             {"role": "user", "content": "Research example"},
             {"role": "assistant", "content": "<b>Source</b>"},
@@ -241,6 +244,41 @@ class WindowTests(unittest.TestCase):
                 {"role": "assistant", "content": "First answer"},
             ])
             self.assertEqual([turn["prompt"] for turn in primary.turns], ["First prompt", "Second prompt"])
+            primary.close()
+            self.assertFalse(primary.stopped)
+            submit.call_args.args[3](202, {"run_id": "run_second"})
+            self.assertTrue(primary.stopped)
+            self.assertFalse(primary.poll.isActive())
+            self.assertEqual(reopened.snapshot()["run_id"], "run_second")
+
+    def test_hermes_retries_rejected_terminal_write_without_another_request(self):
+        run = self.window.hermes.runtime
+        with patch.object(run, "connection_key", return_value="fixture"), patch.object(run.api, "json") as submit:
+            run.send("Only once")
+            with patch.object(run, "persist", side_effect=VoiceError("Store busy")):
+                submit.call_args.args[3](429, {})
+            self.assertTrue(run.poll.isActive())
+            run.close()
+            reopened = HermesRun(self.settings)
+            self.addCleanup(reopened.close)
+            reopened.check()
+            self.assertIsNone(reopened.pending)
+            self.assertEqual(reopened.turns[-1]["status"], "failed")
+            submit.assert_called_once()
+
+    def test_hermes_bad_origin_and_invalid_output_do_not_block_recovery(self):
+        run = self.window.hermes.runtime
+        run.path.write_text('{"origin":null,"turns":[]}', encoding="utf-8")
+        run.refresh()
+        self.assertTrue(run.store_error)
+        run.path.unlink()
+        with patch.object(run, "connection_key", return_value="fixture"), \
+                patch.object(run.api, "json") as submit, patch.object(run, "attach"):
+            run.send("Output")
+            submit.call_args.args[3](202, {"run_id": "run_fixture"})
+            run.checked(200, {"run_id": "run_fixture", "status": "completed", "output": "left\ud800right"})
+        self.assertIsNone(run.pending)
+        self.assertEqual(run.turns[-1]["reply"], "left\ufffdright")
 
     def test_hermes_retries_transient_status_errors_and_reattaches_closed_stream(self):
         run = self.window.hermes.runtime
@@ -559,21 +597,8 @@ class WindowTests(unittest.TestCase):
             self.wait_for(lambda: self.window.operation is None)
         self.assertEqual(phone.events[-1]["text"], "Call stopped.")
         self.assertFalse(self.window.start.isEnabled())
-        self.window.application.acknowledge_delivery()
+        self.window.application.acknowledge_delivery(self.window.application.controls().delivery_id)
         self.wait_for(lambda: self.window.start.isEnabled())
-        self.assertTrue(self.window.start.isEnabled())
-
-    def test_phone_playback_destination_is_saved_and_applied_to_new_calls(self):
-        self.window.application.save_phone_output("desktop")
-        self.assertEqual(self.settings.load_phone_output(), "desktop")
-
-        phone = PhoneAudio("rtc")
-        with patch("voice_harness.application.CallOperation", return_value=lambda *_: "Done") as factory:
-            self.window.application.start_call(phone)
-            self.assertIs(factory.call_args.kwargs["phone"], phone)
-            self.assertTrue(factory.call_args.kwargs["desktop_phone_output"])
-            self.assertFalse(factory.call_args.args[1].interrupt)
-            self.wait_for(lambda: self.window.operation is None)
 
     def test_phone_call_uses_selected_receiver_and_reports_disconnect(self):
         ident = "65860c36-3982-4c35-b7f9-02e0b0051938"

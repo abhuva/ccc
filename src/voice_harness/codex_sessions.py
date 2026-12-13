@@ -76,10 +76,19 @@ class CodexSessions:
         self.sessions = {}
         self.preparing = set()
         self.closed = False
+        self.unavailable = set()
         for path in directory.glob("*.json"):
             if IDENT.fullmatch(path.stem):
-                record = json.loads(path.read_text(encoding="utf-8"))
-                self.sessions[path.stem] = CodexSession(self, path.stem, record)
+                try:
+                    record = json.loads(path.read_text(encoding="utf-8"))
+                    required = ("root", "scope", "place", "model", "effort", "access", "name", "created")
+                    if (not all(isinstance(record[k], str) for k in required)
+                            or record["scope"] not in ("local", "remote") or not isinstance(record["receipts"], list)):
+                        raise ValueError
+                    self.sessions[path.stem] = CodexSession(self, path.stem, record)
+                except (KeyError, ValueError, TypeError, OSError, AttributeError, RecursionError):
+                    self.unavailable.add(path.stem)
+                    LOG.warning("A saved Codex session is unavailable. Inspect local storage.")
         self.management = CodexManagement(self)
         self.skills = CodexSkills(self)
 
@@ -201,6 +210,8 @@ class CodexSessions:
         with self.lock:
             if self.closed:
                 raise VoiceError("The Codex service is stopping.")
+            if ident in self.unavailable:
+                raise VoiceError("This session has unreadable local metadata. Restore the original record.")
             if ident in self.preparing:
                 raise VoiceError("This Codex task is already being prepared. Try again shortly.")
             session = self.sessions.get(ident)
@@ -282,6 +293,7 @@ class CodexSession:
         self.hydrated = not record["thread"]
         self.loading = False
         self.closed = False
+        self.final_answer = None
         self.pending_task_result = None
         self.maintaining = False
         if record["pending"]:
@@ -637,6 +649,8 @@ class CodexSession:
                 if self.active is receipt:
                     self.bind_turn(result["turn"]["id"])
                     if result["turn"]["status"] != "inProgress":
+                        for item in result["turn"].get("items", []):
+                            self._capture_answer(item)
                         self.finish(result["turn"]["status"])
                     else:
                         self.interrupt_if_ready()
@@ -673,9 +687,16 @@ class CodexSession:
                     "updated": datetime.now(timezone.utc).isoformat()}
         is_task = terminal.get("backgroundTask")
         if is_task:
-            output = "\n\n".join(item["text"] for item in self.turns[-1]["items"].values()
-                                  if item["kind"] == "assistant")
-            terminal["taskResult"] = {"status": status, "summary": bounded(output), "notice": bounded(notice)}
+            output = self.final_answer
+            if output is None:
+                output = ""
+                if status == "completed":
+                    status = "incomplete"
+                    terminal["notice"] = "Missing the final Codex answer. Check the session and worktree."
+                    self.turns[-1]["status"] = status
+            terminal["taskResult"] = {"status": status, "summary": output[-32000:],
+                                      "truncated": len(output) > 32000, "notice": terminal["notice"]}
+            self.final_answer = None
         try:
             self.save(terminal)
         except OSError:
@@ -762,6 +783,12 @@ class CodexSession:
             del self.approvals[ident]
             self.signal()
 
+    def _capture_answer(self, item):
+        if self.record.get("backgroundTask") and item.get("type") == "agentMessage":
+            text = item.get("text")
+            if isinstance(text, str) and text.strip():
+                self.final_answer = text
+
     def event(self, rpc, message):
         method, params = message["method"], message.get("params") or {}
         with self.changed:
@@ -791,6 +818,8 @@ class CodexSession:
                 else:
                     reject_unsolicited(rpc, message)
             elif method in ("item/started", "item/completed"):
+                if method == "item/completed":
+                    self._capture_answer(params["item"])
                 update_item(display, params["item"], "running" if method == "item/started" else "completed")
             elif method in DELTAS:
                 update_delta(display, method, params)
@@ -802,6 +831,7 @@ class CodexSession:
                     display["items"]["turn-diff"]["status"] = turn["status"]
                 self.record["has_history"] = True
                 for item in turn.get("items", []):
+                    self._capture_answer(item)
                     update_item(display, item, "completed")
                 self.finish(turn["status"], (turn.get("error") or {}).get("message", ""))
                 return

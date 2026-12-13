@@ -12,6 +12,7 @@ from unittest.mock import patch
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
+from browser_fixture import capture_errors, run_javascript
 from PyQt6 import sip
 from PyQt6.QtCore import QRectF, Qt
 from PyQt6.QtGui import QFont, QImage, QPainter, QPdfWriter
@@ -28,6 +29,39 @@ try:
     from voice_harness.workspace_window import WorkspaceWindow
 except ImportError:
     WorkspaceWindow = None
+
+
+class DetachedJobTests(unittest.TestCase):
+    def test_index_survives_client_close_and_is_visible_to_a_new_client(self):
+        from voice_harness.code_graph import git
+        from voice_harness.workspace_jobs import clients
+        from PyQt6.QtWidgets import QApplication
+        app = QApplication.instance() or QApplication(["workspace-jobs-test"])
+        root = Path(self.enterContext(TemporaryDirectory()))
+        git(root, "init", "-q")
+        package = root / "src" / "voice_harness"
+        package.mkdir(parents=True)
+        (package / "call.py").write_text("def call(): pass", encoding="utf-8")
+        git(root, "add", "src")
+        git(root, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+            "-c", "core.hooksPath=" + str(root / "no-hooks"), "commit", "-qm", "Fixture")
+        graph, ocr, notes = clients(root)
+        try:
+            self.assertEqual(graph.start("HEAD")["status"], "running")
+            graph.close()
+            other, _, _ = clients(root)
+            deadline = monotonic() + 8
+            while (state := other.current()["build"])["status"] in ("running", "finalizing"):
+                self.assertLess(monotonic(), deadline)
+                QTest.qWait(20)
+            self.assertEqual(state["status"], "completed", state)
+            self.assertEqual(state["files"], 1)
+            self.assertIsNone(ocr.current()["job"])
+            self.assertIsNone(notes.current()["job"])
+        finally:
+            if graph.service.process and graph.service.process.poll() is None:
+                graph.service.request("shutdown")
+                graph.service.process.wait(4)
 
 
 class OCRJobs(unittest.TestCase):
@@ -90,11 +124,11 @@ class OCRJobs(unittest.TestCase):
                     (home / "device.txt").write_text("cpu\n", encoding="utf-8")
                 published = []
                 with (patch.dict(os.environ, {"LOCALAPPDATA": str(self.root)}),
-                      patch("voice_harness.workspace_ocr.available_memory", return_value=8 * 1024 * MIB),
-                      patch("voice_harness.workspace_ocr.available_nvidia_vram", return_value=8 * 1024 * MIB) as vram,
-                      patch("voice_harness.workspace_ocr.gpu_slot", return_value=nullcontext()) as lease,
-                      patch("voice_harness.workspace_ocr.process_group", return_value=nullcontext((None, None))),
-                      patch("voice_harness.workspace_ocr.child_process", return_value=nullcontext(Child())) as child):
+                      patch("voice_harness.ocr_runner.available_memory", return_value=8 * 1024 * MIB),
+                      patch("voice_harness.ocr_runner.available_nvidia_vram", return_value=8 * 1024 * MIB) as vram,
+                      patch("voice_harness.ocr_runner.gpu_slot", return_value=nullcontext()) as lease,
+                      patch("voice_harness.ocr_runner.process_group", return_value=nullcontext((None, None))),
+                      patch("voice_harness.ocr_runner.child_process", return_value=nullcontext(Child())) as child):
                     result = run_conversion(self.source, self.root, Event(), lambda _, pages: published.append(pages))
                 self.assertEqual(result, (False, 3))
                 self.assertEqual(published, [3])
@@ -104,6 +138,20 @@ class OCRJobs(unittest.TestCase):
 
 
 class OfficeOCRJobs(unittest.TestCase):
+    def test_installer_includes_the_ocr_worker_relative_imports(self):
+        import ast
+        import re
+        root = Path(__file__).resolve().parents[1]
+        script = (root / "scripts/install-office-ocr.ps1").read_text("utf-8")
+        manifest = script.split("$names = @(", 1)[1].split(")", 1)[0]
+        modules = set(re.findall("'([a-z0-9_]+)'", manifest))
+        self.assertIn("office_ocr", modules)
+        for module in modules:
+            path = root / "src/voice_harness" / (module + ".py")
+            for node in ast.walk(ast.parse(path.read_text("utf-8"))):
+                if isinstance(node, ast.ImportFrom) and node.level:
+                    self.assertIn(node.module, modules, module)
+
     def setUp(self):
         self.root = Path(self.enterContext(TemporaryDirectory())).resolve()
         self.shared = self.root / "Nextcloud"
@@ -112,6 +160,33 @@ class OfficeOCRJobs(unittest.TestCase):
         self.source.write_bytes(b"synthetic scan")
         self.request = {"job": "0" * 32, "path": self.source.name, "model": MODEL, "revision": REVISION,
                         "sha256": sha256(self.source.read_bytes()).hexdigest()}
+
+    def test_idle_service_rechecks_the_destination_before_conversion(self):
+        from voice_harness.workspace_jobs import JobService
+        config = self.root / "var" / "ocr-office.json"
+        config.parent.mkdir()
+
+        def configure(host):
+            config.write_text(json.dumps({"ssh_host": host, "nextcloud_root": str(self.shared)}), encoding="utf-8")
+
+        configure("office-pc")
+        service = JobService(self.root, lambda: None)
+        self.addCleanup(service.close)
+        request = {"destination": ["office-pc", str(self.shared)], "path": str(self.source)}
+        configure("office-new")
+        with patch.object(WorkspaceOCR, "start") as start:
+            with self.assertRaisesRegex(VoiceError, "destination changed"):
+                service.dispatch("convert", request)
+            start.assert_not_called()
+            request["destination"][0] = "office-new"
+            service.dispatch("convert", request)
+            start.assert_called_once()
+            self.assertEqual(service.ocr.office.host, "office-new")
+            with patch.object(service.ocr, "worker", object()):
+                config.unlink()
+                with self.assertRaisesRegex(VoiceError, "Wait"):
+                    service.dispatch("convert", request)
+                self.assertEqual(service.ocr.office.host, "office-new")
 
     def test_only_the_matching_document_is_staged_and_exports_return_under_the_job_id(self):
         def convert(source, output, stop, progress):
@@ -185,6 +260,7 @@ class OCRPanel(unittest.TestCase):
         thread = Thread(target=self.server.serve_forever, kwargs={"poll_interval": .025}, daemon=True)
         thread.start()
         self.addCleanup(self.server.shutdown)
+        capture_errors(self)
         self.window = WorkspaceWindow(self.server.origin, self.server.token, self.app,
                                       choose_ocr=self.server.ocr.select)
         self.addCleanup(sip.delete, self.window)
@@ -195,12 +271,7 @@ class OCRPanel(unittest.TestCase):
             return json.load(reply)
 
     def js(self, code):
-        values = []
-        self.window.web_view.page().runJavaScript(code, values.append)
-        deadline = monotonic() + 2
-        while not values and monotonic() < deadline:
-            QTest.qWait(10)
-        return values[0] if values else None
+        return run_javascript(self.window.web_view.page(), code)
 
     def wait_for(self, code, timeout=7):
         deadline = monotonic() + timeout

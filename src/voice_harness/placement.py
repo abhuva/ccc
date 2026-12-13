@@ -268,7 +268,10 @@ class Placement:
                     break
             sleep(0.05)
             rows = self.snapshot()
-        return rows
+        with self._lock:
+            if self._closed or self._current is None or monotonic() - self._current[0] >= 5:
+                return {}
+            return self._current[1]
 
     def tts_snapshot(self, target):
         rows = self.snapshot()
@@ -388,6 +391,8 @@ class Placement:
                 advice = (f" Open {LABELS[offer.kind]} to choose an installed "
                           f"{'voice' if offer.kind == 'tts' else 'model and device'}.")
                 raise WorkerUnavailable(f"{name} lacks the selected {LABELS[offer.kind]} model, device, or voice." + advice)
+            if offer in row.status.failed or (offer.kind == "completion" and row.status.completion_stale):
+                raise WorkerUnavailable(f"{name} cannot confirm availability of the selected model.")
             if offer.kind in row.status.busy:
                 raise WorkerUnavailable(f"{name} is busy with {LABELS[offer.kind]}.")
             return row

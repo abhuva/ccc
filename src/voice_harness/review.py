@@ -27,6 +27,9 @@ def submit_review(harness, request, *, workflow_id=None, turn_id=None, job_id=No
                                workflow_id=workflow_id, turn_id=turn_id, job_id=job_id)
 
 
+UNCONFIRMED = "Office cancellation could not be confirmed. Check the original job before retrying."
+
+
 class RemoteReview:
     def __init__(self, origin, node, token, *, progress=lambda _message: None, completed=lambda _result: None):
         self.client = NodeClient(origin, token, node, name="Office review worker")
@@ -40,8 +43,8 @@ class RemoteReview:
 
     def worker(self):
         return WorkerSpec(self.client.ident, {CAPABILITY: self.run}, lambda _work: ResourceProfile(
-            resident_bytes=0, extra_bytes=0, cpu_threads=1, basis="Tailnet dispatch only; model admission on Office PC",
-        ))
+            resident_bytes=0, extra_bytes=0, cpu_threads=0, basis="Tailnet dispatch only, model admission on Office PC",
+        ), dispatch_node=self.client.ident)
 
     def run(self, work, artifacts, stop):
         (grant,) = work.request.grants
@@ -96,7 +99,14 @@ class RemoteReview:
             if accepted and not terminal:
                 self.progress("Requesting cancellation on Office PC.")
                 try:
-                    retry_worker(lambda **limits: self.client.request("DELETE", path, scope, **limits),
-                                 Event(), deadline=monotonic() + 3)
+                    until = monotonic() + 3
+                    receipt = retry_worker(lambda **limits: self.client.request("DELETE", path, scope, **limits),
+                                           Event(), deadline=until)
+                    while receipt and receipt.get("state") in {"running", "cancelling"} and monotonic() < until:
+                        Event().wait(.1)
+                        receipt = self.client.request("GET", path, deadline=until)
+                    if (not receipt or receipt.get("node") != self.client.ident or receipt.get("scope") != scope
+                            or receipt.get("state") not in {"cancelled", "completed", "failed", "interrupted"}):
+                        raise VoiceError("Unconfirmed Office stop.")
                 except VoiceError:
-                    self.progress("Office cancellation could not be confirmed. The worker enforces the job deadline.")
+                    self.progress(UNCONFIRMED)

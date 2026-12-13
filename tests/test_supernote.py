@@ -379,7 +379,9 @@ class StoreTests(unittest.TestCase):
 
     @unittest.skipUnless(os.name == "nt", "Windows ACL fixture")
     def test_existing_and_new_inbox_files_exclude_inherited_users_group(self):
-        env = {**os.environ, "VOICE_HARNESS_TEST_ACL_ROOT": str(self.parent)}
+        # Let Windows PowerShell load its own Get-Acl module even under pwsh.
+        env = {key: value for key, value in os.environ.items() if key.upper() != "PSMODULEPATH"}
+        env["VOICE_HARNESS_TEST_ACL_ROOT"] = str(self.parent)
 
         def powershell(script):
             prefix = "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8\n$ErrorActionPreference = 'Stop'\n"

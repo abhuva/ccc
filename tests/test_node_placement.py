@@ -76,6 +76,60 @@ class Models:
         return any(call[:2] == (offer, options) for call in self.calls) and offer.kind not in self.unloaded
 
 
+class PlacementTests(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(TemporaryDirectory()))
+
+    def test_placement_discards_failed_future_and_retries(self):
+        settings = Settings(self.root / "future", self.root)
+        placement = Placement(settings, settings.assets)
+        self.addCleanup(placement.close)
+        failed = Future()
+        failed.set_exception(OSError("Synthetic placement failure"))
+        prior = {LOCAL: "last verified inventory"}
+        replacement = {LOCAL: "fresh inventory"}
+        placement._current, placement._pending = (500, prior), failed
+        with (patch("voice_harness.placement.monotonic", return_value=500) as clock,
+              patch.object(placement, "_read", return_value=(501, replacement)) as read):
+            self.assertIs(placement.snapshot(), prior)
+            self.assertTrue(placement.discovery_error)
+            self.assertIsNone(placement._pending)
+            clock.return_value = 506
+            with patch.object(placement, "refresh"):
+                self.assertEqual(placement._ready_rows(Event(), False), {})
+                self.assertIs(placement.snapshot(), prior)
+            clock.return_value = 501
+            self.assertIs(placement.snapshot(), prior)
+            self.assertIs(placement._pending.result(2)[1], replacement)
+            self.assertIs(placement.snapshot(), replacement)
+            self.assertFalse(placement.discovery_error)
+            read.assert_called_once_with(prior)
+
+    def test_local_catalogue_error_keeps_other_offers_and_recovers(self):
+        settings = Settings(self.root / "refresh", self.root)
+        catalogue = Catalogue({COMPLETION: Target(6144, 8192)}, ())
+        completion = SimpleNamespace(refresh=lambda: catalogue)
+        placement = Placement(settings, settings.assets, completion=completion)
+        self.addCleanup(placement.close)
+        with patch("voice_harness.placement.inventory", return_value=(SST,)):
+            initial = placement._read({})[1]
+            with patch.object(completion, "refresh", side_effect=OSError("Synthetic catalogue failure")):
+                stale = placement._read(initial)[1]
+            recovered = placement._read(stale)[1]
+        self.assertEqual(stale[LOCAL].status.offers, (SST, COMPLETION))
+        self.assertTrue(stale[LOCAL].status.completion_stale)
+        self.assertFalse(recovered[LOCAL].status.completion_stale)
+
+    def test_completion_receipt_returns_only_new_unicode_text(self):
+        claim = SimpleNamespace(id="fixture", scope=Lineage("workflow", "job", "turn"), offer=COMPLETION, result=None,
+                                state="running", progress={"text": "a🐈b", "thinking": "abc"})
+        worker = SimpleNamespace(identity=SimpleNamespace(ident="node"))
+        delta = Worker._receipt(worker, claim, (2, 1))
+        self.assertEqual(delta["progress"], {"text": "b", "thinking": "bc"})
+        with self.assertRaises(ValueError):
+            Worker._receipt(worker, claim, (4, 0))
+
+
 class NodeTests(unittest.TestCase):
     def setUp(self):
         self.identity = NodeIdentity(str(uuid4()), "Fixture office")
@@ -99,12 +153,81 @@ class NodeTests(unittest.TestCase):
         self.server.clients = {"127.0.0.1"}
         self.key = "1" * 64
         self.server.authorization = ("Bearer " + self.key).encode()
-        Thread(target=self.server.serve_forever, daemon=True).start()
+        Thread(target=self.server.serve_forever, kwargs={"poll_interval": .01}, daemon=True).start()
         self.addCleanup(self.server.server_close)
         self.addCleanup(self.server.shutdown)
         self.url = f"http://127.0.0.1:{self.server.server_port}"
         self.client = NodeClient(self.url, self.key, self.identity.ident, name="Office PC")
         self.scope = Lineage("call-fixture", "call-job", "turn-fixture")
+
+    def test_lost_stop_confirmation_retains_child_identity_across_restart(self):
+        from voice_harness.state import State
+        from voice_harness.work_store import WorkStore
+        root = self.tts_path.parent
+        self.client.dispatch_store = store = WorkStore(State(root))
+        stop = Event()
+
+        def request(method, path, payload=None, **limits):
+            if method == "POST":
+                if path == "/jobs":
+                    ticket = payload["request_id"]
+                    state = "reserved"
+                else:
+                    ticket = path.split("/")[-1]
+                    state = "running"
+                    stop.set()
+                return {"id": ticket, "job": ticket, "node": self.client.ident, "state": state}
+            raise WorkerTransportError("offline")
+
+        with patch.object(self.client, "request", request):
+            self.assertIsNone(run_job(self.client, SST, {}, self.scope, {}, stop))
+        child, kind, status, node, turn = store.outstanding()[0]
+        self.assertEqual((kind, status, node, turn), ("stt", "stop unconfirmed", self.client.ident, self.scope.turn_id))
+        with store.state.connect() as db:
+            self.assertEqual(db.execute("SELECT parent FROM dispatch WHERE child=?", (child,)).fetchone(),
+                             (self.scope.job_id,))
+        self.assertEqual(WorkStore(State(root)).outstanding(), store.outstanding())
+        from voice_harness.maintenance import checked_stop, inventory
+        self.assertEqual(inventory(root)["unconfirmedStops"][0]["child"], child)
+        with self.assertRaises(VoiceError):
+            checked_stop(root, "other-node", child)
+        checked_stop(root, node, child)
+        self.assertEqual(store.outstanding(), [])
+
+    def test_thread_start_failure_settles_without_phantom_execution(self):
+        ticket = self.worker.reserve(reservation(SST))["id"]
+        with patch("voice_harness.node_worker.Thread.start", side_effect=RuntimeError("fixture")):
+            receipt = self.worker.submit(ticket, {"pcm": "AA=="})
+        self.assertEqual(receipt["state"], "failed")
+        self.assertNotIn(ticket, self.worker.executions)
+        self.worker.cancel(ticket)
+        next_ticket = self.worker.reserve(reservation(SST))["id"]
+        self.assertEqual(self.worker.cancel(next_ticket)["state"], "cancelled")
+        self.assertNotIn(next_ticket, self.worker.claims)
+
+    def test_shutdown_reports_outstanding_work_and_blocks_new_reservations(self):
+        from voice_harness.contracts import ModelCleanupError
+        entered, release = Event(), Event()
+
+        def blocked(*args, **kwargs):
+            entered.set()
+            release.wait(3)
+            return {}
+
+        self.models.execute = blocked
+        ident = self.worker.reserve(reservation(SST))["id"]
+        try:
+            self.worker.submit(ident, {"warm": True})
+            self.assertTrue(entered.wait(2))
+            with self.assertRaisesRegex(ModelCleanupError, ident):
+                self.worker.close(timeout=.05)
+            with self.assertRaises(Busy):
+                self.worker.reserve(reservation(TTS))
+        finally:
+            release.set()
+        self.worker.close()
+        self.worker.close()
+        self.assertEqual(self.worker.inspect(ident)["state"], "cancelled")
 
     def test_remote_adapters_and_receipts(self):
         stop = Event()
@@ -444,42 +567,6 @@ class NodeTests(unittest.TestCase):
             worker._refresh_catalogue()
         self.assertFalse(NodeStatus.decode(worker.status()).completion_stale)
         worker.cancel(worker.reserve(reservation(COMPLETION))["id"])
-
-    def test_placement_discards_failed_future_and_retries(self):
-        settings = Settings(self.tts_path.parent / "future", self.tts_path.parent)
-        placement = Placement(settings, settings.assets)
-        self.addCleanup(placement.close)
-        failed = Future()
-        failed.set_exception(OSError("Synthetic placement failure"))
-        prior = {LOCAL: "last verified inventory"}
-        replacement = {LOCAL: "fresh inventory"}
-        placement._current, placement._pending = (500, prior), failed
-        with (patch("voice_harness.placement.monotonic", return_value=500) as clock,
-              patch.object(placement, "_read", return_value=(501, replacement)) as read):
-            self.assertIs(placement.snapshot(), prior)
-            self.assertTrue(placement.discovery_error)
-            self.assertIsNone(placement._pending)
-            clock.return_value = 501
-            self.assertIs(placement.snapshot(), prior)
-            self.assertIs(placement._pending.result(2)[1], replacement)
-            self.assertIs(placement.snapshot(), replacement)
-            self.assertFalse(placement.discovery_error)
-            read.assert_called_once_with(prior)
-
-    def test_local_catalogue_error_keeps_other_offers_and_recovers(self):
-        settings = Settings(self.tts_path.parent / "refresh", self.tts_path.parent)
-        catalogue = Catalogue({COMPLETION: Target(6144, 8192)}, ())
-        completion = SimpleNamespace(refresh=lambda: catalogue)
-        placement = Placement(settings, settings.assets, completion=completion)
-        self.addCleanup(placement.close)
-        with patch("voice_harness.placement.inventory", return_value=(SST,)):
-            initial = placement._read({})[1]
-            with patch.object(completion, "refresh", side_effect=OSError("Synthetic catalogue failure")):
-                stale = placement._read(initial)[1]
-            recovered = placement._read(stale)[1]
-        self.assertEqual(stale[LOCAL].status.offers, (SST, COMPLETION))
-        self.assertTrue(stale[LOCAL].status.completion_stale)
-        self.assertFalse(recovered[LOCAL].status.completion_stale)
 
     def test_automatic_and_pinned_routing_use_only_compatible_approved_nodes(self):
         with TemporaryDirectory() as directory:

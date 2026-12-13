@@ -91,8 +91,10 @@ final class PhoneApi {
     }
 
     void submit(PhoneSubmission.Pending pending, ResultHandler callback) {
+        JSONObject body = payload("text", pending.text());
+        put(body, "revision", pending.revision());
         Request post = request(submissionUrl(pending))
-                .post(RequestBody.create(payload("text", pending.text()).toString(), JSON)).build();
+                .post(RequestBody.create(body.toString(), JSON)).build();
         execute(post, callback);
     }
 

@@ -188,7 +188,11 @@ class PhoneGateway:
             if playing:
                 audio.say("Playing original reply")
             else:
-                if session_id is None:
+                if self.chat is not None:
+                    if not session_id:
+                        raise VoiceError("Load a saved conversation before starting a call.")
+                    self.start_call(audio, session_id=session_id, revision=connect.get("revision") or "")
+                elif session_id is None:
                     self.start_call(audio)
                 else:
                     self.start_call(audio, session_id=session_id)

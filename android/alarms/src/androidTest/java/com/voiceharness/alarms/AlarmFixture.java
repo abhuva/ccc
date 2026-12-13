@@ -32,7 +32,12 @@ public final class AlarmFixture extends Instrumentation {
         Context context = getTargetContext();
         DeviceAlarms alarms = new DeviceAlarms(context);
         check(alarms.snapshot().length() == 0, "Use a fresh disposable emulator installation.");
-        check(alarms.permissionIssue() == null, "Grant notifications and exact alarm access first.");
+        long permissionDeadline = SystemClock.elapsedRealtime() + 5_000;
+        String issue;
+        while ((issue = alarms.permissionIssue()) != null && SystemClock.elapsedRealtime() < permissionDeadline) {
+            SystemClock.sleep(100);
+        }
+        check(issue == null, issue);
 
         AlarmManager manager = context.getSystemService(AlarmManager.class);
         long start = System.currentTimeMillis();

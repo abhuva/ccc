@@ -7,9 +7,10 @@ from pathlib import Path
 from stat import S_IMODE, S_IWRITE
 from tempfile import NamedTemporaryFile
 
-from PyQt6.QtCore import QLockFile
+from time import monotonic, sleep
 
 from .contracts import VoiceError
+from .private_storage import protect_directory
 from .local_files import DocumentVersion, TEXT_LIMIT, document_bytes, local_file
 
 
@@ -20,15 +21,35 @@ class DocumentChanged(VoiceError):
 
 @contextmanager
 def document_lock(path):
-    key = sha256(os.path.normcase(path.name).encode("utf-8")).hexdigest()
-    lock = QLockFile(str(path.with_name(f".monitor-edit-{key}.lock")))
-    lock.setStaleLockTime(0)
-    if not lock.tryLock(500):
-        raise VoiceError("Another operation is updating this file. Retry shortly.")
+    # Keep persistent lock inodes outside the document tree. OS file
+    # locks are released even if either application exits unexpectedly.
+    key = sha256(os.path.normcase(str(path.resolve())).encode("utf-8")).hexdigest()
     try:
+        directory = Path.home() / ".voice-harness-document-locks"
+        if os.name != "nt" and directory.exists() and directory.lstat().st_uid != os.getuid():
+            raise OSError("Unexpected lock directory owner.")
+        lock = directory / key
+        protect_directory(directory, [lock])
+        lease = lock.open("a+b")
+    except (OSError, RuntimeError):
+        raise VoiceError("Cannot lock this document. Check your home directory permissions.") from None
+    deadline = monotonic() + .5
+    with lease:
+        while True:
+            try:
+                if os.name == "nt":
+                    import msvcrt
+                    lease.seek(0)
+                    msvcrt.locking(lease.fileno(), msvcrt.LK_NBLCK, 1)
+                else:
+                    import fcntl
+                    fcntl.flock(lease, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except OSError:
+                if monotonic() >= deadline:
+                    raise VoiceError("Another operation is updating this file. Retry shortly.") from None
+                sleep(.01)
         yield
-    finally:
-        lock.unlock()
 
 
 def replace_document(entry, revision, text):

@@ -96,7 +96,7 @@ class ReviewTests(unittest.TestCase):
         end = monotonic() + 2
         while self.worker.status()["busy"] and monotonic() < end:
             sleep(0.02)
-        self.assertEqual(self.worker.inspect(work.scope.job_id)["state"], "cancelled")
+        self.assertEqual(self.worker.inspect(work.scope.job_id, owner="127.0.0.1")["state"], "cancelled")
         self.assertFalse(self.results)
 
     def test_task_report_can_only_be_claimed_by_exact_job_id(self):
@@ -106,6 +106,21 @@ class ReviewTests(unittest.TestCase):
         self.assertEqual(self.harness.queue.status(work.scope.job_id), "queued")
         self.assertEqual(self.harness.run_next(self.remote.worker(), job_id=work.scope.job_id), work)
         self.assertEqual(self.harness.queue.status(work.scope.job_id), "completed")
+
+    def test_ownership_survives_restart_beside_a_damaged_receipt(self):
+        ident = uuid4().hex
+        scope = {"job_id": ident, "workflow_id": "fixture", "turn_id": None}
+        self.worker.cancel(ident, scope, owner="A")
+        damaged = self.root / "jobs" / (uuid4().hex + ".json")
+        damaged.write_bytes(b"{")
+        recovered = ReviewWorker(self.root / "jobs", self.node, self.runtime)
+        self.assertEqual(recovered.status()["unavailable"], 1)
+        self.assertEqual(damaged.read_bytes(), b"{")
+        for operation, args in ((recovered.inspect, (ident,)), (recovered.cancel, (ident, scope)),
+                                (recovered.submit, ({"scope": scope, "input": REQUEST},))):
+            with self.assertRaises(KeyError):
+                operation(*args, owner="B")
+        self.assertEqual(recovered.inspect(ident, owner="A")["state"], "cancelled")
 
     def test_duplicate_and_restart_receipts(self):
         scope = {"job_id": uuid4().hex, "workflow_id": "fixture", "turn_id": None}

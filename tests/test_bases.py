@@ -603,6 +603,8 @@ views: [{order: [formula.heading, formula.related, formula.external, formula.blo
             ('file.tags.contains("#garden") && note.tags.contains("Garden") && file.hasTag("GARDEN")', True),
             ('value + " " + [1].map(value).join("")', "row property 1"),
             ('link("https://example.test/guide").endsWith("/guide")', True),
+            ("[1e308, 1e308].mean()", 1e308),
+            ('["irrelevant"].mean()', None),
         ]
         self.formula_values(cases[:20])
         self.formula_values(cases[20:])
@@ -1101,8 +1103,3 @@ views:
         self.scan()
         with self.assertRaisesRegex(VoiceError, "result is too large"):
             self.results()
-
-    def test_mean_preserves_large_finite_values(self):
-        self.write("fixture.md", "body")
-        self.scan()
-        self.formula_values([("[1e308, 1e308].mean()", 1e308), ('["irrelevant"].mean()', None)])

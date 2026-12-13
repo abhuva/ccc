@@ -1,30 +1,11 @@
 """Qt transport for the local Hermes Runs API."""
 
 import json
-import re
-from urllib.parse import urlsplit
 
 from PyQt6.QtCore import QByteArray, QObject, QUrl
 from PyQt6.QtNetwork import QNetworkAccessManager, QNetworkProxy, QNetworkRequest
 
-from .contracts import VoiceError
-
-
-DEFAULT_ORIGIN = "http://127.0.0.1:8642"
-RUN_ID = re.compile(r"run_[a-zA-Z0-9_-]{1,100}")
-
-
-def local_origin(value):
-    try:
-        url = urlsplit(value.strip())
-        if (url.scheme == "http" and url.hostname in {"localhost", "127.0.0.1", "::1"}
-                and url.port and url.username is None and url.password is None
-                and url.path in ("", "/") and not url.query and not url.fragment):
-            host = "[::1]" if url.hostname == "::1" else url.hostname
-            return f"http://{host}:{url.port}"
-    except ValueError:
-        pass
-    raise VoiceError("Enter a local HTTP origin with a port, such as http://127.0.0.1:8642.")
+from .hermes_workflow import local_origin
 
 
 class HermesApi(QObject):

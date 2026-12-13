@@ -4,7 +4,7 @@ description: Current architecture boundaries, verification, and remaining gaps.
 kind: assessment
 scope: harness
 status: current
-reviewed: 2026-12-02
+reviewed: 2026-12-13
 ---
 
 # Implementation review
@@ -15,6 +15,15 @@ session database. The local Codex service has its own lifecycle, and Office
 PC can host its own Codex sessions. Office Pi review uses a separate
 background contract for Git snapshots and scoped reports.
 [Voice runtime](../architecture.md) · [Codex runtime](../codex-runtime.md) · [Harness design](README.md)
+
+[ADR-081](../adr/081-durable-operator-intent.md) records the current
+ownership and admission rules. Native Monitor delegates graph indexing,
+OCR and Supernote transfers to a same-user workspace service. The host
+keeps one foreground operation and serializes local background model work.
+It can overlap a remote-only dispatch with other admitted work. The task
+runner can overlap an independent Office report with planning or a patch.
+Local cancellation can finish while remote execution remains unconfirmed.
+Check the recorded node and ticket before retrying.
 
 ## Fitness scorecard
 

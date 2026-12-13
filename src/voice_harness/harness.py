@@ -44,6 +44,8 @@ class WorkerSpec:
     capabilities: Mapping[str, Callable[[Work, ArtifactAccess, StopToken], ArtifactRef | None]]
     estimate: Callable[[Work], ResourceProfile]
     cloud: bool = False
+    dispatch_node: str | None = None
+    subscription: bool = False
 
 
 class Harness:
@@ -59,6 +61,7 @@ class Harness:
         self._changed = Condition(self._lock)
         self._active = None
         self._background = {}
+        self._lanes = {}
         self._reservations = {}
         self._profilers = {}
         self._running = False
@@ -135,7 +138,7 @@ class Harness:
 
     @contextmanager
     def completion_memory(self, job, ram, stop, waiting):
-        """Reserve host RAM once Automatic placement has selected this machine."""
+        """Reserve incremental host RAM after selecting this machine."""
         admitted = False
         notified = False
         while not stop.is_set():
@@ -330,7 +333,10 @@ class Harness:
                 return None, "waiting for foreground startup"
             if self._recognition_loading:
                 return None, "waiting for speech recognition to load"
-            if self._background:
+            # Model work remains serialized locally. A bounded transport-only
+            # dispatch can run alongside it, at most once per remote node.
+            lane = worker.dispatch_node
+            if lane in self._lanes.values() or len(self._lanes) >= 9:
                 return None, "waiting for another background job"
             call_active = self._active is not None and self._active.label == "Call"
             reason = "waiting for a queued job"
@@ -344,6 +350,8 @@ class Harness:
                 if request.capability not in worker.capabilities or request.cloud != worker.cloud:
                     continue
                 profile = worker.estimate(work)
+                if lane is not None and (profile.memory != 0 or profile.accelerator_bytes != 0 or profile.cpu_threads != 0):
+                    raise ValueError("A remote dispatch lane cannot reserve local model resources.")
                 if profile.accelerator_bytes and self._call_phases:
                     reason = ("waiting for dictation to finish" if "dictation" in self._call_phases
                               else "waiting for the current reply to finish")
@@ -353,7 +361,14 @@ class Harness:
                 if blocker:
                     reason = blocker
                     continue
-                if worker.cloud and not self.admission.allows_remote(profile):
+                # One signed-in subscription dispatch per authorized, non-retryable
+                # task. Explicit host quotas, when configured, still apply.
+                subscription = (worker.subscription and request.targeted and worker.cloud
+                                and len(request.grants) == 1 and request.grants[0].allow_cloud
+                                and profile.remote_requests == 1 and profile.remote_cost_microunits == 0
+                                and self.admission.remote_requests is None
+                                and self.admission.remote_cost_microunits is None)
+                if worker.cloud and not subscription and not self.admission.allows_remote(profile):
                     reason = "waiting for remote budget"
                     continue
                 if self.queue.claim(work, worker.id, profile):
@@ -363,6 +378,7 @@ class Harness:
                     token = StopToken()
                     self._reservations[ident] = profile
                     self._background[ident] = (work, token)
+                    self._lanes[ident] = lane
                     return (work, token), None
         return None, reason
 
@@ -399,6 +415,7 @@ class Harness:
                 finally:
                     self.telemetry.activity.finish(ident, terminal)
                     self._background.pop(ident, None)
+                    self._lanes.pop(ident, None)
                     self._reservations.pop(ident, None)
                     self._changed.notify_all()
         self.events.publish(Event("job." + terminal, work.scope))
