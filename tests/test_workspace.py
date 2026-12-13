@@ -3174,7 +3174,7 @@ views:
                                     "button => button.lastChild.textContent)"), ["SST", "TTS", "Voice cloning"])
         expected = ["Nodes", "Processes", "Timeline", "Log", "Diagnostics", "Routing", "Settings", "JevOS",
                     "File Explorer", "Bases", "Code Graph", "Supernote", "OCR", "Web Viewer", "Music Player",
-                    "Kindroid Hannah", "dB Meters", "Profile", "Sound Control", "Local Model", "Cloud Model",
+                    "Kindroid Hannah", "Kin Tell", "dB Meters", "Profile", "Sound Control", "Local Model", "Cloud Model",
                     "SST", "TTS", "Voice cloning",
                     "Hermes Chat", "Hermes Settings", "New Codex panel", "Session Manager", "Agent Skills",
                     "Inbox", "Tasks", "Hannah Tasks", "Task Settings", "Color Themes"]
