@@ -7,6 +7,7 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
 
 SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
@@ -106,7 +107,12 @@ Write-Output 'Clean shutdown'
         ):
             completed = self.run_child([GIT, "-C", str(self.root), *arguments])
             self.assertEqual(completed.returncode, 0, completed.stderr)
-        self.launch_to_fixture_setup(worktree, self.root, fallback=worktree)
+        # Hosted Windows images can have multiple Git installations on PATH.
+        other = self.fixture / "Other tools"
+        other.mkdir()
+        (other / "git.exe").write_bytes(b"not the selected Git")
+        with patch.dict(os.environ, PATH=os.environ["PATH"] + os.pathsep + str(other)):
+            self.launch_to_fixture_setup(worktree, self.root, fallback=worktree)
         (self.root / "var" / "monitor-runtime").mkdir(parents=True)
         self.launch_to_fixture_setup(worktree, worktree)
         (worktree / "var" / "monitor-runtime").mkdir(parents=True)
