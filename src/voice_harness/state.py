@@ -3,6 +3,7 @@
 from contextlib import closing, contextmanager
 import sqlite3
 
+from .private_storage import protect_database
 from .contracts import VoiceError
 
 
@@ -10,6 +11,7 @@ class State:
     def __init__(self, directory):
         directory.mkdir(parents=True, exist_ok=True)
         self.path = directory / "state.sqlite3"
+        protect_database(self.path)
         with self.connect() as db:
             db.execute("PRAGMA journal_mode = WAL")
             version = db.execute("PRAGMA user_version").fetchone()[0]
@@ -102,6 +104,13 @@ class State:
                 version = 4
             if version != 4:
                 raise VoiceError("The local voice state requires a different version of the app.")
+            db.execute("""CREATE TABLE IF NOT EXISTS dispatch(
+                child TEXT PRIMARY KEY, parent TEXT NOT NULL, node TEXT NOT NULL, capability TEXT NOT NULL,
+                turn TEXT, deadline REAL NOT NULL, state TEXT NOT NULL)""")
+            db.execute("CREATE INDEX IF NOT EXISTS dispatch_state ON dispatch(state)")
+            db.execute("UPDATE dispatch SET state='stop unconfirmed' WHERE state IN ('submitted','stop requested')")
+            db.execute("CREATE INDEX IF NOT EXISTS work_activity ON work("
+                       "status IN ('queued', 'running', 'cancelling'))")
             db.execute("UPDATE delivery SET status = 'uncertain' WHERE status = 'sending'")
             db.execute("""
                 UPDATE work SET status = CASE

@@ -33,7 +33,8 @@ class Monitor:
         modules, turns = self.harness.telemetry.snapshot()
         load, released = self.harness.models.recognition_relief()
         try:
-            jobs = tuple(self.harness.queue.recent())
+            remote = tuple(self.harness.queue.outstanding())
+            jobs = remote + tuple(self.harness.queue.recent(50 - len(remote)))
         except StateError:
             jobs = None
         return MonitorSnapshot("\n".join(hardware), models, usage, load, released, modules, turns, jobs, resources)

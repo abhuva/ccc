@@ -16,15 +16,15 @@ from .harness import WorkerSpec
 from .model_discovery import MIB
 from .node_protocol import Offer
 from .placement import AUTO
-from .review import RemoteReview, submit_review
-from .review_cli import committed_snapshot
+from .review import RemoteReview, UNCONFIRMED, submit_review
+from .review_snapshot import committed_snapshot
 from .review_contract import KEY
 from .work_types import DataGrant, ResourceProfile, WorkRequest
 
 
 PLAN = "tasks.plan"
 PATCH = "tasks.patch"
-DISPATCH = ResourceProfile(resident_bytes=0, extra_bytes=0, cpu_threads=1, basis="Local service dispatch")
+DISPATCH = ResourceProfile(resident_bytes=0, extra_bytes=0, cpu_threads=0, basis="Remote service dispatch")
 CODEX_TERMINAL = {"completed", "failed", "interrupted", "persistence_failed"}
 CODEX_STOP_SECONDS = 8
 CODEX_RESULT_SAVE_SECONDS = 8
@@ -68,7 +68,13 @@ class TaskWorkers:
             if len(brief) > 4000:
                 raise VoiceError("Shorten the report brief and prerequisite evidence to 4,000 characters.")
             progress("Reading the approved files at a committed Git revision.")
-            remote = load_office(rules["officeConfig"], progress)
+            def report_progress(message):
+                if message == UNCONFIRMED:
+                    progress(message, stop_unconfirmed=True)
+                else:
+                    progress(message)
+
+            remote = load_office(rules["officeConfig"], report_progress)
             repository = Path(rules["repository"]).resolve()
             revision = codex_worktrees.plan(str(repository))["base"]
             try:
@@ -99,16 +105,20 @@ class TaskWorkers:
                 return artifacts.save_result(json.dumps(result, ensure_ascii=True).encode(), media_type="application/json")
             return None
 
-        return self.submit(task, PATCH, payload, run, DISPATCH, allow_cloud=True)
+        profile = ResourceProfile(0, 0, 1, basis="Signed-in Codex task dispatch", remote_requests=1,
+                                  remote_cost_microunits=0)
+        return self.submit(task, PATCH, payload, run, profile, allow_cloud=True)
 
-    def submit(self, task, capability, data, run, profile, *, allow_cloud=False):
+    def submit(self, task, capability, data, run, profile, *, allow_cloud=False, dispatch_node=None):
         ref = self.harness.catalog.save(json.dumps(data, ensure_ascii=True).encode(), media_type="application/json",
                                         source=task["id"], revision=str(task["attempt"]["revision"]))
         request = WorkRequest(capability, (DataGrant(ref, allow_cloud=allow_cloud),),
-                              yield_to_interactive=capability == PLAN, targeted=True,
+                              cloud=allow_cloud, yield_to_interactive=capability == PLAN, targeted=True,
                               retain_result_on_cancel=capability == PATCH)
         work = self.harness.submit_work(request, workflow_id=task["id"], job_id=task["attempt"]["id"])
-        return work, WorkerSpec(capability, {capability: run}, lambda _work: profile), bool(profile.accelerator_bytes)
+        worker = WorkerSpec(capability, {capability: run}, lambda _work: profile, cloud=allow_cloud,
+                            subscription=allow_cloud, dispatch_node=dispatch_node)
+        return work, worker, bool(profile.accelerator_bytes)
 
     def plan(self, task, model, prompt, progress, stop):
         if not model:
@@ -157,7 +167,7 @@ class TaskWorkers:
             return artifacts.save_result(result.text.encode(), media_type="text/plain")
 
         data = {"note": task["source"], "prompt": prompt.body}
-        return self.submit(task, PLAN, data, run, profile)
+        return self.submit(task, PLAN, data, run, profile, dispatch_node=node.client.ident if target is None else None)
 
 
 class CodexTaskWorker:
@@ -292,11 +302,12 @@ class CodexTaskWorker:
                              "Codex stopped before producing a result. Open the saved session and inspect the worktree.")
         revision = info["worktree"]["base"]
         changes, has_changes = self.worktree_changes(base, info["root"], revision)
-        summary = (f"{result.get('summary') or 'Codex returned without a progress note.'}\n\n"
+        note = "Beginning of final answer omitted. Inspect the saved session.\n\n" if result.get("truncated") else ""
+        summary = (f"{note}{result.get('summary') or 'Codex returned without a final answer.'}\n\n"
                    f"Worktree: `{info['root']}`\n\nBranch: `{info['branch']}` · Base: `{revision}`\n\n"
                    f"### Git changes\n\n```text\n{changes}\n```")
         return {"summary": summary, "revision": revision, "session": key, "worktree": info["root"],
-                "branch": info["branch"], "hasChanges": has_changes}
+                "branch": info["branch"], "hasChanges": has_changes, "truncated": bool(result.get("truncated"))}
 
     def worktree_changes(self, path, root, revision):
         unavailable = "The worktree is unavailable for inspection. The saved Codex result is above."

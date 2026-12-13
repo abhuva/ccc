@@ -1,6 +1,7 @@
 """Desktop session selection, transcript paging and profile editing."""
 
 from sqlite3 import Error as DatabaseError
+from uuid import uuid4
 
 from PyQt6.QtCore import QSignalBlocker, Qt
 from PyQt6.QtWidgets import (QComboBox, QDialog, QDialogButtonBox, QFormLayout, QHBoxLayout, QLabel,
@@ -34,6 +35,8 @@ class SessionControls(QWidget):
         self.application = application
         self.transcript = transcript
         self.current = None
+        self.revision = None
+        self.submission = None
         self.before = None
         self.at_latest = True
         self.has_reply = False
@@ -73,6 +76,7 @@ class SessionControls(QWidget):
         composer.setContentsMargins(0, 0, 0, 0)
         self.text = QPlainTextEdit()
         self.text.setAccessibleName("Type a session message")
+        self.text.textChanged.connect(self._draft_changed)
         self.text.setPlaceholderText("Type a message")
         self.text.setFixedHeight(44)
         self.send = button("&Send", self.send_message)
@@ -89,6 +93,12 @@ class SessionControls(QWidget):
         except (VoiceError, DatabaseError) as exc:
             report_error(self.note, exc)
             return
+        revision = self.application.session_revision(selected)
+        if self.current and self.revision != revision and self.text.toPlainText():
+            self.note.setText("The reply destination changed. Review the profile and clear the draft before sending.")
+            self.note.show()
+        else:
+            self.revision = revision
         self.current = selected
         with QSignalBlocker(self.picker):
             self.picker.clear()
@@ -109,6 +119,7 @@ class SessionControls(QWidget):
         except (VoiceError, DatabaseError) as exc:
             report_error(self.note, exc)
         else:
+            self.submission = None
             self.text.clear()
             self.note.hide()
         self.refresh()
@@ -164,14 +175,23 @@ class SessionControls(QWidget):
         self.latest.setEnabled(not self.at_latest)
         self.latest.setVisible(not self.at_latest)
 
+    def _draft_changed(self):
+        if self.current and not self.text.toPlainText():
+            self.revision = self.application.session_revision(self.current)
+
     def send_message(self):
         try:
-            self.application.send_session_text(self.current.id, self.text.toPlainText())
+            draft = self.text.toPlainText()
+            if self.submission is None or self.submission[:2] != (self.current.id, draft):
+                self.submission = self.current.id, draft, uuid4().hex
+            self.application.send_session_text(self.current.id, draft, revision=self.revision,
+                                               phone_submission=("desktop", self.submission[2]))
         except (VoiceError, DatabaseError) as exc:
             report_error(self.note, exc)
         else:
             if not self.at_latest:
                 self.refresh_transcript()
+            self.submission = None
             self.text.clear()
             self.note.hide()
 

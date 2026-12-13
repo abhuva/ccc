@@ -94,6 +94,8 @@ public final class HannahActivity extends Activity {
     private boolean pendingCommand;
     private boolean startingAudio;
     private boolean requestedVoice;
+    private String requestedRevision = "";
+    private String draftRevision = "";
     private CallService service;
     private CallService.State audio;
 
@@ -140,6 +142,8 @@ public final class HannahActivity extends Activity {
         if (saved != null) {
             composer.setText(saved.getString("draft", ""));
             requestedVoice = saved.getBoolean("requested_voice");
+            requestedRevision = saved.getString("requested_revision", "");
+            draftRevision = saved.getString("draft_revision", "");
         }
         if (pending != null) composer.setText(pending.text());
         render();
@@ -149,6 +153,8 @@ public final class HannahActivity extends Activity {
         super.onSaveInstanceState(out);
         out.putString("draft", composer.getText().toString());
         out.putBoolean("requested_voice", requestedVoice);
+        out.putString("requested_revision", requestedRevision);
+        out.putString("draft_revision", draftRevision);
     }
 
     @Override public void onStart() {
@@ -232,6 +238,14 @@ public final class HannahActivity extends Activity {
 
         LinearLayout compose = row(root, Gravity.BOTTOM);
         composer = new EditText(this);
+        composer.addTextChangedListener(new android.text.TextWatcher() {
+            public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            public void onTextChanged(CharSequence s, int start, int before, int count) {
+                if (s.length() == 0) draftRevision = "";
+                else if (draftRevision.isEmpty() && view != null) draftRevision = view.optString("revision");
+            }
+            public void afterTextChanged(android.text.Editable s) {}
+        });
         composer.setSaveEnabled(false);
         composer.setTextColor(INK);
         composer.setHintTextColor(MUTED);
@@ -443,7 +457,7 @@ public final class HannahActivity extends Activity {
             if (result.error() != null) {
                 feedback("Could not check the send receipt. Check the conversation and retry the same draft.");
             } else if (!settleSubmission(pending, result.body().optJSONObject("receipt"))) {
-                feedback("The host has no receipt yet. Send again to retry the same draft safely.");
+                feedback("No receipt for this login. Check the original conversation before retrying.");
             }
         });
     }
@@ -502,7 +516,16 @@ public final class HannahActivity extends Activity {
         if (draft.isBlank() || pendingCommand || submissions.legacyPending() || audioInUse()) return;
         PhoneSubmission.Pending pending;
         try {
-            pending = submissions.begin(api.origin, session, draft);
+            if (view == null) return;
+            String revision = view.optString("revision");
+            if (submissions.pending() == null && !revision.equals(draftRevision)) {
+                new AlertDialog.Builder(this).setTitle("Review destination")
+                        .setMessage("Use " + view.optString("label") + " for this draft? Press Send again after review.")
+                        .setPositiveButton("Use profile", (dialog, button) -> draftRevision = revision)
+                        .setNegativeButton("Cancel", null).show();
+                return;
+            }
+            pending = submissions.begin(api.origin, session, draft, revision);
         } catch (IllegalStateException failure) {
             feedback(failure.getMessage());
             return;
@@ -546,6 +569,7 @@ public final class HannahActivity extends Activity {
     private void requestAudio(boolean voice) {
         if (audioInUse() || service == null || api == null || session.isEmpty()) return;
         requestedVoice = voice;
+        requestedRevision = view == null ? "" : view.optString("revision");
         ArrayList<String> permissions = new ArrayList<>();
         if (voice && checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             permissions.add(Manifest.permission.RECORD_AUDIO);
@@ -579,7 +603,7 @@ public final class HannahActivity extends Activity {
         render();
         try {
             startForegroundService(new Intent(this, CallService.class).setAction(CallService.START)
-                    .putExtra(ORIGIN, api.origin).putExtra(SESSION, session).putExtra("voice", voice));
+                    .putExtra(ORIGIN, api.origin).putExtra(SESSION, session).putExtra("revision", requestedRevision).putExtra("voice", voice));
         } catch (IllegalStateException | SecurityException failure) {
             startingAudio = false;
             feedback("Return to Hannah and check Android permissions before starting audio.");

@@ -35,7 +35,8 @@ throw 'Fixture stops before launching a graphical window.'
 
     def run_child(self, arguments):
         return subprocess.run(arguments, cwd=self.fixture, capture_output=True, text=True, timeout=15,
-                              env={**os.environ, "VOICE_HARNESS_MONITOR_FIXTURE": str(self.fixture)},
+                              env={**os.environ, "PYTHONPATH": "", "PYTHONNOUSERSITE": "1",
+                                   "VOICE_HARNESS_MONITOR_FIXTURE": str(self.fixture)},
                               creationflags=subprocess.CREATE_NO_WINDOW)
 
     def launch_to_fixture_setup(self, code, runtime_root, *arguments, fallback=None):

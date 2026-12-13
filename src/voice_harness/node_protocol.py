@@ -17,7 +17,7 @@ from .http_stream import CancellableResponseStream
 from .presets import SynthesisSettings
 
 
-CAPABILITIES = ("stt", "tts", "decision", "completion")
+from .model_offer import CAPABILITIES, Offer
 MODEL_SETTINGS = ("stt", "decision")
 LABELS = {"stt": "SST", "tts": "TTS", "decision": "Jevos", "completion": "Text completion"}
 PORT = 18771
@@ -106,22 +106,6 @@ def node_id(value):
 
 def valid_token(value):
     return isinstance(value, str) and re.fullmatch(r"[a-f0-9]{64}", value) is not None
-
-
-@dataclass(frozen=True)
-class Offer:
-    kind: str
-    model: str
-    backend: str
-    preset: str = ""
-    voice_version: str = ""
-
-    def __post_init__(self):
-        if (self.kind not in CAPABILITIES or self.backend not in ("cpu", "cuda", "vulkan")
-                or not isinstance(self.model, str) or not 1 <= len(self.model) <= 80
-                or not isinstance(self.preset, str) or len(self.preset) > 80
-                or not isinstance(self.voice_version, str) or len(self.voice_version) > 128):
-            raise ValueError("Invalid worker model identity.")
 
 
 @dataclass(frozen=True)
@@ -339,8 +323,9 @@ class NodeClient:
         if not valid_token(token):
             raise ValueError("Invalid worker key.")
         self._token = token
+        self.dispatch_store = None
 
-    def request(self, method, path, payload=None, *, timeout=REQUEST_SECONDS, stop=None, deadline=None, monitoring=False):
+    def request(self, method, path, payload=None, *, timeout=REQUEST_SECONDS, stop=None, deadline=None, monitoring=False, offsets=None):
         end = monotonic() + timeout
         if deadline is not None:
             end = min(end, deadline)
@@ -379,6 +364,8 @@ class NodeClient:
             check()
             headers = {"Authorization": "Bearer " + self._token, COMPLETION_HEADER: "1",
                        "Content-Type": "application/json"}
+            if offsets is not None:
+                headers["X-Progress-Offsets"] = ",".join(str(i) for i in offsets)
             if monitoring:
                 headers[MONITOR_HEADER] = "1"
             connection.request(method, API + path, data, headers)

@@ -430,67 +430,47 @@ class BargeAudioTests(unittest.TestCase):
         self.assertEqual(endings, [endings[0]] * 4)
         self.assertTrue(444 <= endings[0] <= 474, endings)
 
-    def test_speech_buffered_after_the_deadline_can_extend_the_desktop_turn(self):
-        deadline_result = Future()
-        deadline_decode = None
+    def test_delayed_decode_preserves_follow_up(self):
+        cases = [
+            ("buffered", {450: 500},
+             [4000]*5 + [0]*40 + [5000]*4 + [0]*60,
+             {4000: "Starting our call", 5000: "I am still speaking"},
+             "Starting our call I am still speaking", 890, 910),
+            ("after grace", {500: 510, 520: 560},
+             [4000]*5 + [0]*36 + [350] + [0]*10 + [5000]*4 + [0]*4 + [6000]*4 + [0]*60,
+             {4000: "Starting our call", 5000: "still speaking", 6000: "and this too"},
+             "Starting our call still speaking and this too", 1040, 1070),
+        ]
+        for label, delays, levels, phrases, expected, low, high in cases:
+            with self.subTest(scenario=label):
+                pending, released = {}, []
 
-        class DelayedDecoder(ImmediateDecoder):
-            def submit(self, operation, *args):
-                nonlocal deadline_decode
-                if operation.__name__ == "decode" and args[-2] == 450:
-                    deadline_decode = (operation, args)
-                    return deadline_result
-                return super().submit(operation, *args)
+                class Delayed(ImmediateDecoder):
+                    def submit(self, op, *args):
+                        if op.__name__ == "decode" and args[-2] in delays:
+                            future = Future()
+                            pending[delays[args[-2]]] = (future, op, args)
+                            return future
+                        return super().submit(op, *args)
 
-        def finish_old_decode(index):
-            if index == 500:
-                operation, args = deadline_decode
-                deadline_result.set_result(operation(*args))
+                def release(index):
+                    if index in delays.values():
+                        self.assertIn(index, pending)
+                        future, op, args = pending.pop(index)
+                        future.set_result(op(*args))
+                        released.append(index)
 
-        levels = [4000] * 5 + [0] * 40 + [5000] * 4 + [0] * 60
-        mic, device = self.finish_input(levels, finish_old_decode)
-        recognizer = Mock()
-        phrases = {4000: "Starting our call", 5000: "I am still speaking"}
-        recognizer.transcribe.side_effect = lambda samples: phrases.get(int(samples.max()), "")
-        with patch("voice_harness.dictation.ThreadPoolExecutor", DelayedDecoder):
-            result = capture_turn(mic, lambda *_: nullcontext(recognizer),
-                                  CallInput(chunk=0.3, paragraph=10.0), Event(), Mock(), Mock(),
-                                  capture_started=Mock(), speech_started=Mock(), reply_pending=lambda: False,
-                                  hands_free=True)
-        self.assertEqual(result, "Starting our call I am still speaking")
-        self.assertGreaterEqual(device.read.call_count, 890)
-        self.assertLessEqual(device.read.call_count, 910)
-
-    def test_follow_up_during_final_check_gets_its_own_finish_pause(self):
-        release_at = {500: 510, 520: 560}
-        delayed = {}
-
-        class DelayedDecoder(ImmediateDecoder):
-            def submit(self, operation, *args):
-                if operation.__name__ == "decode" and args[-2] in release_at:
-                    future = Future()
-                    delayed[release_at[args[-2]]] = (future, operation, args)
-                    return future
-                return super().submit(operation, *args)
-
-        def finish_old_decode(index):
-            if index in release_at.values():
-                future, operation, args = delayed.pop(index)
-                future.set_result(operation(*args))
-
-        # A burst at 4.1 s has used the brief grace. New speech starts at
-        # 5.2 s, just after the final check submits its buffered audio.
-        levels = [4000] * 5 + [0] * 36 + [350] + [0] * 10 + [5000] * 4 + [0] * 4 + [6000] * 4 + [0] * 60
-        mic, device = self.finish_input(levels, finish_old_decode)
-        phrases = {4000: "Starting our call", 5000: "still speaking", 6000: "and this too"}
-        recognizer = SimpleNamespace(transcribe=lambda pcm: phrases.get(int(pcm.max()), ""))
-        with patch("voice_harness.dictation.ThreadPoolExecutor", DelayedDecoder):
-            result = capture_turn(mic, lambda *_: nullcontext(recognizer),
-                                  CallInput(chunk=0.3, paragraph=10.0), Event(), Mock(), Mock(),
-                                  capture_started=Mock(), speech_started=Mock(), reply_pending=lambda: False,
-                                  hands_free=True)
-        self.assertEqual(result, "Starting our call still speaking and this too")
-        self.assertTrue(1040 <= device.read.call_count <= 1070, device.read.call_count)
+                mic, device = self.finish_input(levels, release)
+                recognizer = SimpleNamespace(transcribe=lambda pcm: phrases.get(int(pcm.max()), ""))
+                with patch("voice_harness.dictation.ThreadPoolExecutor", Delayed):
+                    text = capture_turn(mic, lambda *_: nullcontext(recognizer),
+                                        CallInput(chunk=0.3, paragraph=10.0), Event(), Mock(), Mock(),
+                                        capture_started=Mock(), speech_started=Mock(),
+                                        reply_pending=lambda: False, hands_free=True)
+                self.assertEqual(released, list(delays.values()))
+                self.assertFalse(pending)
+                self.assertEqual(text, expected)
+                self.assertTrue(low <= device.read.call_count <= high, device.read.call_count)
 
     def test_pending_recognition_can_extend_the_desktop_turn(self):
         checking, release, recorded_past_deadline = Event(), Event(), Event()

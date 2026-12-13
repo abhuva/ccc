@@ -67,7 +67,7 @@ async function send(target, token, data) {
 function display(task) {
   const due = task.due ? ` · due ${task.due}` : "";
   const state = task.done ? "Done" : "Open";
-  return `${state} · ${task.title}${due} · ID ${task.id}`;
+  return `${state} · ${task.title}${due} · ID ${task.id} · revision ${task.revision}`;
 }
 
 async function run() {
@@ -87,7 +87,7 @@ async function run() {
       ? result.error : "Voice Harness did not accept the task request.");
   }
   if (action !== "find") return "Saved in Voice Harness. " + display(result.task);
-  if (!result.tasks.length) return "No matching open tasks.";
+  if (!result.tasks.length) return data.id ? "Task unavailable." : "No matching open tasks.";
   const tasks = result.tasks.map(display).join("\n");
   return result.more ? tasks + "\nMore matches are available. Narrow the search." : tasks;
 }

@@ -83,8 +83,8 @@ class PhoneChat:
         login, ident = self.scope(request)
         data = await self.read_body(request)
         text = data.get("text")
-        request_id = request.match_info.get("request_id")
-        if request_id is not None and not session_id(request_id):
+        request_id = request.match_info.get("request_id", data.get("submission"))
+        if not session_id(request_id):
             raise web.HTTPBadRequest()
         if not isinstance(text, str) or not text.strip():
             return reply({"error": "Enter a message to send."}, status=400)
@@ -93,14 +93,11 @@ class PhoneChat:
         except UnicodeEncodeError:
             return reply({"error": "The message contains invalid text."}, status=400)
         try:
-            if request_id is not None:
-                receipt = self.application.send_session_text(ident, text, phone_submission=(login or "", request_id))
-                if receipt["job"] is not None:
-                    self.owner = login, ident, receipt["job"]
-                return reply({"job": receipt["job"], "receipt": receipt}, status=202)
-            job = self.application.send_session_text(ident, text)
-            self.owner = login, ident, job
-            return reply({"job": job}, status=202)
+            receipt = self.application.send_session_text(ident, text, phone_submission=(login or "", request_id),
+                                                         revision=data.get("revision") or "")
+            if receipt["job"] is not None:
+                self.owner = login, ident, receipt["job"]
+            return reply({"job": receipt["job"], "receipt": receipt}, status=202)
         except VoiceError as exc:
             return reply({"error": str(exc)}, status=409)
         except StateError:

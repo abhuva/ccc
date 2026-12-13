@@ -58,7 +58,7 @@ async function addTask({ status = 200, networkError = false, relayExits = false 
             request.emit("error", Object.assign(new Error("Connection reset"), { code: "ECONNRESET" }));
             return;
           }
-          const response = Readable.from([JSON.stringify({ task: { id: "fixture-id", title: change.title } })]);
+          const response = Readable.from([JSON.stringify({ task: { id: "fixture-id", revision: 1, title: change.title } })]);
           response.statusCode = status;
           onResponse(response);
         };
@@ -74,7 +74,7 @@ test("posts through the granted Kindroid relay with Office PC TLS validation", a
   const calls = await addTask();
   assert.deepEqual(calls, [
     ["secret", "tasks-token"], ["tcp", target], "POST", "closed relay",
-    ["end", "Saved in Voice Harness. Open · Fixture task · ID fixture-id"],
+    ["end", "Saved in Voice Harness. Open · Fixture task · ID fixture-id · revision 1"],
   ]);
 });
 

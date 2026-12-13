@@ -14,6 +14,7 @@ import unittest
 from unittest.mock import Mock, patch
 from uuid import uuid4
 
+from browser_fixture import browser, capture_errors, run_javascript
 from PyQt6 import sip
 from PyQt6.QtCore import QPoint, Qt, QUrl
 from PyQt6.QtTest import QTest
@@ -471,6 +472,23 @@ class CodexTests(unittest.TestCase):
         self.assertEqual((Path(first["root"]) / "shared.txt").read_text(encoding="utf-8"), "First task follow-up\n")
         self.assertEqual((Path(second["root"]) / "shared.txt").read_text(encoding="utf-8"), "Second task\n")
 
+    def test_unreadable_session_is_preserved_and_cannot_be_replaced(self):
+        _, healthy = self.create("/api/codex/local/sessions")
+        ident = uuid4().hex
+        path = self.service.sessions.directory / (ident + ".json")
+        path.write_bytes(b"{")
+        restarted = self.restart()
+        manager = restarted.sessions.management
+        self.assertIn(ident, manager.inventory()["unavailable"])
+        other = manager.session(healthy)
+        with self.assertRaisesRegex(VoiceError, "restart the Codex service"):
+            manager.remove_worktree(other)
+        manager.delete(other)
+        self.assertTrue(other.record["deleted"])
+        with self.assertRaisesRegex(VoiceError, "unreadable"):
+            restarted.sessions.create("local", {"id": ident})
+        self.assertEqual(path.read_bytes(), b"{")
+
     def test_background_task_persists_result_and_refuses_interactive_authority(self):
         self.init_project_git()
         key = self.service.key
@@ -495,6 +513,8 @@ class CodexTests(unittest.TestCase):
             sleep(.025)
         self.assertEqual(result["status"], "completed")
         self.assertIn("Fixture", result["summary"])
+        self.assertTrue(result["summary"].endswith("Final verification passed."))
+        self.assertNotIn("Early progress", result["summary"])
         restarted = self.restart()
         self.assertEqual(self.request("GET", path + "/task-result", key=key, server=restarted), (200, result))
         with self.response("GET", path + "/events", key=key, server=restarted) as stream:
@@ -994,23 +1014,10 @@ class CodexTests(unittest.TestCase):
         self.addCleanup(sip.delete, window)
         window.show()
         window.load_workspace()
+        capture_errors(self)
         page = window.web_view.page()
 
-        def javascript(source):
-            results = []
-            page.runJavaScript(source, results.append)
-            deadline = monotonic() + 2
-            while not results and monotonic() < deadline:
-                QTest.qWait(10)
-            return results[0] if results else None
-
-        def wait_for(source):
-            deadline = monotonic() + 6
-            while monotonic() < deadline:
-                if javascript(source):
-                    return
-                QTest.qWait(30)
-            self.fail(f"Monitor did not reach expected state: {source}")
+        javascript, wait_for = browser(lambda: page, 6)
 
         def click(label, selector=".codex-manager button"):
             text = "button.lastChild.textContent" if selector.startswith("#workspace-sidebar") else "button.textContent"
@@ -1328,17 +1335,13 @@ class CodexTests(unittest.TestCase):
         self.addCleanup(sip.delete, window)
         window.show()
         window.load_workspace()
+        capture_errors(self)
         page = window.web_view.page()
         startup = self.monitor.codex.startup
         ensure_start = self.enterContext(patch.object(startup, "ensure", wraps=startup.ensure))
 
         def javascript(source):
-            results = []
-            page.runJavaScript(source, results.append)
-            deadline = monotonic() + 2
-            while not results and monotonic() < deadline:
-                QTest.qWait(10)
-            return results[0] if results else None
+            return run_javascript(page, source)
 
         def wait_for(source, seconds=6):
             deadline = monotonic() + seconds
@@ -1706,21 +1709,10 @@ class CodexTests(unittest.TestCase):
         self.addCleanup(sip.delete, window)
         window.show()
         window.load_workspace()
+        capture_errors(self)
         page = window.web_view.page()
 
-        def javascript(source):
-            results = []
-            page.runJavaScript(source, results.append)
-            deadline = monotonic() + 2
-            while not results and monotonic() < deadline:
-                QTest.qWait(10)
-            return results[0] if results else None
-
-        def wait_for(source):
-            deadline = monotonic() + 8
-            while not javascript(source):
-                self.assertLess(monotonic(), deadline, source)
-                QTest.qWait(20)
+        javascript, wait_for = browser(lambda: page, 8)
 
         idle_view = "document.querySelector('[data-trellis-part=surface][data-view=idle]')"
         active_view = "document.querySelector('[data-trellis-part=surface][data-view=active]')"

@@ -298,7 +298,7 @@ function wsConnect(call, offer) {
   call.socket = socket;
   socket.binaryType = "arraybuffer";
   socket.onopen = () => signal(call, "call", {
-    mode: call.mode, offer, session: call.session,
+    mode: call.mode, offer, session: call.session, revision: call.revision,
   });
   socket.onmessage = ({ data }) => receive(call, data).catch(() => end(call, "Phone audio could not be connected."));
   socket.onclose = () => end(call, "Disconnected from the laptop.");
@@ -321,7 +321,11 @@ loadSessions.addEventListener("click", () => {
     if (message.type === "sessions") {
       const previous = sessionPicker.value;
       sessionPicker.length = 1;
-      for (const row of message.items) sessionPicker.add(new Option(row.title, row.id));
+      for (const row of message.items) {
+        const option = new Option(row.title + " · " + row.label, row.id);
+        option.dataset.revision = row.revision;
+        sessionPicker.add(option);
+      }
       if (Array.from(sessionPicker.options).some(option => option.value === previous)) {
         sessionPicker.value = previous;
       }
@@ -378,9 +382,14 @@ async function prepareTalk(call) {
 form.addEventListener("submit", async (event) => {
   event.preventDefault();
   if (current) return;
+  const revision = sessionPicker.selectedOptions[0]?.dataset.revision;
+  if (!revision) {
+    status.textContent = "Load saved sessions and choose a conversation before calling.";
+    return;
+  }
   const mode = byId("mode").value;
   const call = {
-    mode, session: sessionPicker.value || null, sources: new Set(), messages: new Map(),
+    mode, revision, session: sessionPicker.value, sources: new Set(), messages: new Map(),
     replayIds: new Set(), playAt: 0,
   };
   current = call;

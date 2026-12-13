@@ -16,12 +16,15 @@ from .bases_index import BasesRunner
 from .bases_store import BasesStore
 from .contracts import VoiceError
 from .harness import Harness
+from .hermes_run import HermesRun
 from .monitor_ipc import MonitorServer
+from .monitor_operator import OperatorService
 from .monitor_service import MonitorService
 from .settings import Settings
 from .state import State
 from .task_runner import TaskRunner
 from .task_store import TaskStore
+from .hardware import available_nvidia_vram
 from .task_workers import CodexTaskWorker, TaskWorkers
 
 
@@ -125,12 +128,15 @@ def main():
                                 sessions=application.phone_sessions, application=application)
             application.attach_phone(phone.gateway)
             phone.start()
-        monitor = MonitorServer(root, MonitorService(application, origin if phone else None, headless=True))
+        operator = OperatorService(application, HermesRun(settings))
+        service = MonitorService(application, origin if phone else None, headless=True, operator=operator)
+        monitor = MonitorServer(root, service)
         workers = TaskWorkers(application.harness, application.completion, CodexTaskWorker(root), application.placement)
-        tasks = TaskRunner(TaskStore(settings.local / "tasks"), application.harness, workers)
+        tasks = TaskRunner(TaskStore(settings.local / "tasks"), application.harness, workers, read_vram=available_nvidia_vram)
         runners.extend((tasks, BasesRunner(BasesStore(settings.local), application.harness)))
         for runner in runners:
             runner.start()
+        runners.append(operator.hermes)
         return headless_loop(app, application, origin if phone else None, runners)
     except (OSError, StateError, VoiceError) as exc:
         error = str(exc) if isinstance(exc, VoiceError) else "Could not open the local voice state or bundle."

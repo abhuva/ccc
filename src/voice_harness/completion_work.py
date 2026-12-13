@@ -137,7 +137,7 @@ class CompletionOperation:
                 context.report("completion_" + kind, value)
 
         if node.client is None:
-            if self.target == AUTO:
+            if self.target == AUTO or getattr(context.job, "label", None) == "Call":
                 ram, _ = self.runtime.resources(self.offer)
                 with context.harness.completion_memory(context.job, ram, stop, lambda text: report("stage", text)) as admitted:
                     if admitted:

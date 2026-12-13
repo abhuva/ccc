@@ -1,7 +1,7 @@
 """Local task records, inbox intake, and operator commands."""
 
 from collections import Counter
-from contextlib import closing, contextmanager
+from contextlib import closing, contextmanager, nullcontext
 from dataclasses import asdict
 from datetime import datetime, timezone
 from hashlib import sha256
@@ -12,10 +12,11 @@ import sqlite3
 from stat import S_IMODE, S_IWRITE
 from uuid import uuid4
 
+from .private_storage import protect_directory
 from .contracts import VoiceError
 from .local_file_updates import document_lock
 from .local_files import DocumentVersion, local_file
-from .node_protocol import Offer
+from .model_offer import Offer
 from .review_contract import valid_path
 from .task_prompts import DEFAULT_PROMPT, PlanningPrompt, prompt_path, read_prompt, seed_prompt
 
@@ -135,12 +136,19 @@ class TaskStore:
         self.directory.mkdir(parents=True, exist_ok=True)
         if self.directory.resolve() != self.directory or self.database.is_symlink():
             raise VoiceError("Task state must stay in the local task directory.")
-        self.ensure_inbox()
         if self.prepared and self.database.is_file():
+            self.ensure_inbox()
             return
+        protect_directory(self.directory, [self.inbox, *self.directory.glob("tasks.sqlite3*")])
+        for child in (self.documents, self.prompts, self.directory / "inbox-archive"):
+            if child.exists():
+                protect_directory(child, child.glob("*.md"))
+        self.ensure_inbox()
         with self.connect() as db:
             db.executescript("""
                 CREATE TABLE IF NOT EXISTS task (id TEXT PRIMARY KEY, body TEXT NOT NULL);
+                CREATE TABLE IF NOT EXISTS document_pending (id TEXT PRIMARY KEY, token TEXT NOT NULL);
+                CREATE INDEX IF NOT EXISTS task_state ON task(json_extract(body, '$.state'));
                 CREATE TABLE IF NOT EXISTS capture (digest TEXT NOT NULL, occurrence INTEGER NOT NULL,
                     task_id TEXT NOT NULL, PRIMARY KEY (digest, occurrence));
                 CREATE TABLE IF NOT EXISTS setting (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -170,7 +178,18 @@ class TaskStore:
         return {**DEFAULT_RULES, **(json.loads(row[0]) if row else {})}
 
     @staticmethod
+    def mark_documents(db, task):
+        keys = {task["id"], task["parent"], *task["dependencies"]}
+        db.executemany("INSERT OR REPLACE INTO document_pending VALUES (?, ?)",
+                       ((key, uuid4().hex) for key in keys if key))
+
+    @staticmethod
     def put(db, task, *, initial=False):
+        if not initial:
+            prior = db.execute("SELECT body FROM task WHERE id=?", (task["id"],)).fetchone()
+            if prior:
+                TaskStore.mark_documents(db, json.loads(prior[0]))
+        TaskStore.mark_documents(db, task)
         if not initial:
             task.update(updated=now(), revision=task["revision"] + 1)
         db.execute("INSERT INTO task VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET body=excluded.body",
@@ -293,7 +312,13 @@ class TaskStore:
 
     def snapshot(self, *, summary=False):
         with self.connect() as db:
-            tasks, rules = self.tasks(db), self.rules(db)
+            if summary:
+                tasks = {key: json.loads(value) for key, value in db.execute(
+                    "SELECT id, json_remove(body, '$.description', '$.acceptance', '$.source',"
+                    " '$.updates', '$.results', '$.sessions') FROM task ORDER BY rowid")}
+            else:
+                tasks = self.tasks(db)
+            rules = self.rules(db)
             intake = db.execute("SELECT value FROM setting WHERE key = 'intake'").fetchone()
         edges, dependents = task_graph(tasks)
         rows = []
@@ -305,9 +330,6 @@ class TaskStore:
                 display = "blocked" if waiting else "needs_review" if children else display
             rows.append({**task, "display": display, "children": children, "waiting": list(dict.fromkeys(waiting)),
                          "blocks": [key for key in dependents[task["id"]] if task["id"] in tasks[key]["dependencies"]]})
-            if summary:
-                for field in ("description", "acceptance", "source", "updates", "results", "sessions"):
-                    rows[-1].pop(field, None)
         return {"tasks": rows, "rules": rules, "intake": json.loads(intake[0]) if intake else ""}
 
     def detail(self, key):
@@ -322,7 +344,8 @@ class TaskStore:
         if not isinstance(data, dict):
             raise ValueError
         action = data.get("action")
-        with self.connect(write=True) as db:
+        lock = document_lock(self.directory / "publish") if action == "delete" else nullcontext()
+        with lock, self.connect(write=True) as db:
             if action == "rules":
                 rules = self.validate_rules(data.get("rules"))
                 self.setting(db, "rules", rules)
@@ -454,7 +477,13 @@ class TaskStore:
             (self.documents / f"{key}.md").unlink(missing_ok=True)
         except OSError:
             raise VoiceError("Could not remove the task's Markdown document. Check the file and retry.") from None
+        self.mark_documents(db, task)
         db.execute("DELETE FROM task WHERE id=?", (key,))
+
+    @staticmethod
+    def approval(task, rules, revision):
+        payload = [task["id"], revision, task["kind"], task["project"], rules]
+        return sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
 
     def transition(self, db, tasks, task, action):
         edges, _ = task_graph(tasks)
@@ -481,6 +510,8 @@ class TaskStore:
             raise VoiceError("Reopen this task before taking further action.")
         state = {"ready": "ready", "run": "ready", "pause": "paused", "accept": "done", "triage": "untriaged"}[action]
         task.update(state=state, reason="", requested=action == "run")
+        if action == "run":
+            task["approval"] = self.approval(task, self.rules(db), task["revision"] + 1)
         self.add_note(task, "Marc", {"ready": "Marked ready.", "run": "Requested a worker.",
                                     "pause": "Paused the task.", "accept": "Accepted the work.",
                                     "triage": "Requested model planning."}[action])

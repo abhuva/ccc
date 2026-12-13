@@ -103,7 +103,7 @@ class HannahTasks:
             matches = []
             for row in rows:
                 if query in row["title"].casefold():
-                    matches.append({field: row[field] for field in ("id", "title", "due")})
+                    matches.append({field: row[field] for field in ("id", "title", "due", "revision")})
                     if len(matches) == 11:
                         break
         return {"tasks": matches[:10], "more": len(matches) > 10}
@@ -114,17 +114,24 @@ class HannahTasks:
         action = data.get("action")
         if action == "add":
             return self.add(data, source)
-        if action == "find" and source == "Hannah":
+        lookup = action == "find" and source == "Hannah"
+        if lookup and "id" not in data:
             return self.find_open(data.get("query", ""))
-        if action != "update":
+        if not lookup and action != "update":
             raise VoiceError("Choose a task action.")
         ident = data.get("id")
         if not isinstance(ident, str) or not IDENTIFIER.fullmatch(ident):
             raise VoiceError("Choose an existing task.")
+        if lookup:
+            with self.connect() as db:
+                row = db.execute("SELECT id, title, due, done, revision FROM task WHERE id = ?", (ident,)).fetchone()
+            return {"tasks": [dict(row, done=bool(row["done"]))] if row else [], "more": False}
         with self.connect(write=True) as db:
             row = db.execute("SELECT * FROM task WHERE id = ?", (ident,)).fetchone()
             if row is None:
                 raise VoiceError("Task unavailable.")
+            if source == "Hannah" and type(data.get("revision")) is not int:
+                raise VoiceError("Find the task again and supply its current revision.")
             if "revision" in data and data["revision"] != row["revision"]:
                 raise VoiceError("This task changed. Refresh and reopen it before saving.")
             task = self.record(row)

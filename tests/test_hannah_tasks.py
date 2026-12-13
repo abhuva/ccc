@@ -28,6 +28,20 @@ class HannahTasksTests(unittest.TestCase):
         result = run(["node", str(fixture)], capture_output=True, text=True, timeout=15, encoding="utf-8")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
+    def test_public_listener_bounds_pending_and_rolling_requests(self):
+        from unittest.mock import patch
+        from time import monotonic
+        server = self.enterContext(HannahTasksServer(self.state, 0, 'a' * 40))
+        with patch.object(server, "shutdown_request") as reject:
+            for _ in range(16):
+                self.assertTrue(server.slots.acquire(False))
+            server.process_request("full", None)
+            reject.assert_called_once_with("full")
+            server.slots.release()
+            server.arrivals.extend([monotonic()] * 120)
+            server.process_request("rate", None)
+            reject.assert_called_with("rate")
+
     def test_create_retry_across_connections_and_owners(self):
         request = {"action": "add", "title": "Check the cable", "inMinutes": 40, "requestId": "a" * 32}
         before = datetime.now(timezone.utc)
@@ -55,7 +69,13 @@ class HannahTasksTests(unittest.TestCase):
             self.tasks.change({"action": "update", "id": task["id"], "revision": 1, "done": False}, source="Marc")
         self.assertEqual(self.tasks.snapshot()["groups"]["Done"], [completed])
         self.assertEqual(self.tasks.find_open("form"), {"tasks": [], "more": False})
-        reopened = self.tasks.change({"action": "update", "id": task["id"], "done": False, "due": ""}, source="Marc")
+        with self.assertRaisesRegex(VoiceError, "existing task"):
+            self.tasks.change({"action": "find", "id": ""}, source="Hannah")
+        result = self.tasks.change({"action": "find", "id": task["id"]}, source="Hannah")
+        self.assertEqual(result, {"tasks": [{key: completed[key] for key in ("id", "title", "due", "done", "revision")}],
+                                  "more": False})
+        reopened = self.tasks.change({"action": "update", "id": task["id"], "done": False, "due": "",
+                                      "revision": result["tasks"][0]["revision"]}, source="Hannah")
         self.assertEqual(self.tasks.snapshot()["groups"]["No date"], [reopened["task"]])
         self.assertEqual(self.tasks.find_open("FORM")["tasks"][0]["id"], task["id"])
 
@@ -84,7 +104,7 @@ class HannahTasksTests(unittest.TestCase):
         self.assertFalse(self.tasks.database.exists())
         status, result = post(request)
         self.assertEqual(status, 200)
-        self.assertEqual(set(result["task"]), {"id", "title", "due", "done"})
+        self.assertEqual(set(result["task"]), {"id", "title", "due", "done", "revision"})
         self.assertEqual(self.tasks.snapshot()["groups"]["No date"][0]["id"], result["task"]["id"])
         self.assertEqual(post(request), (status, result))
         self.assertEqual(post({"action": "execute", "id": result["task"]["id"]})[0], 409)
@@ -127,6 +147,10 @@ class HannahTasksTests(unittest.TestCase):
         })
         self.assertEqual(status, 200)
         self.assertTrue(closed["task"]["done"])
+        update = {"action": "update", "id": current["id"], "title": "Stale edit"}
+        self.assertEqual(request(app, "POST", app.endpoint, app_key, update)[0], 409)
+        update["revision"] = created["task"]["revision"]
+        self.assertEqual(request(app, "POST", app.endpoint, app_key, update)[0], 409)
         self.assertEqual(request(app, "POST", app.endpoint, app_key, {"action": "find"})[1]["tasks"], [])
 
     def test_remote_requires_private_https_and_never_falls_back_on_failure(self):

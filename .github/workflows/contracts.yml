@@ -3,10 +3,10 @@ name: Harness contracts
 on:
   push:
     branches: [main]
-    paths: [".github/workflows/contracts.yml", "src/**", "tests/**", "integrations/kindroid/**", "pyproject.toml", "uv.lock"]
+    paths: [".github/workflows/contracts.yml", "src/**", "tests/**", "scripts/**", "integrations/**", "android/**", "requirements-phone.txt", "pyproject.toml", "uv.lock"]
   pull_request:
     branches: [main]
-    paths: [".github/workflows/contracts.yml", "src/**", "tests/**", "integrations/kindroid/**", "pyproject.toml", "uv.lock"]
+    paths: [".github/workflows/contracts.yml", "src/**", "tests/**", "scripts/**", "integrations/**", "android/**", "requirements-phone.txt", "pyproject.toml", "uv.lock"]
   workflow_dispatch:
 
 permissions:
@@ -28,6 +28,8 @@ jobs:
         with:
           version: "0.6.14"
           python-version: "3.13"
+      - name: Require Node for the integration fixtures
+        run: node --version
       - name: Verify the locked environment
         run: uv sync --locked
       - name: Verify claims, resources and delayed results
@@ -52,3 +54,56 @@ jobs:
         run: uv run --locked python -m unittest discover -s tests -p test_review.py -v
       - name: Verify headless and routed text completion
         run: uv run --locked python -m unittest discover -s tests -p test_completion.py -v
+
+      - name: Check committed architecture
+        run: uv run --locked python -m voice_harness.code_graph --check HEAD
+      - name: Verify state, configuration, sessions, task authority and graph indexing
+        shell: bash
+        run: |
+          for group in state settings sessions tasks code_graph; do
+            uv run --locked python scripts/run_tests.py "test_$group.py" . False 1 1 False False
+          done
+
+  windows-offline:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d
+        with:
+          version: "0.6.14"
+          python-version: "3.13"
+      - run: node --version
+      - run: uv sync --locked --extra monitor
+      - run: 'uv pip install --only-binary :all: -r requirements-phone.txt'
+      - name: Run isolated offline modules and native Monitor groups
+        run: ./scripts/test-all.ps1 -Assets . -Python .venv/Scripts/python.exe -MonitorPython .venv/Scripts/python.exe
+
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: android
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Compile both clients and the alarm fixture
+        run: bash gradlew --no-daemon :app:assembleDebug :alarms:assembleDebug :alarms:assembleDebugAndroidTest
+      - name: Run the alarm fixture on a disposable emulator
+        run: |
+          export PATH="$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
+          sudo setfacl -m "u:$(id -un):rw" /dev/kvm
+          sdkmanager "system-images;android-35;google_apis;x86_64"
+          echo no | avdmanager create avd -n fixture -k "system-images;android-35;google_apis;x86_64"
+          emulator -avd fixture -no-window -no-audio -no-snapshot -wipe-data -gpu swiftshader_indirect &
+          trap 'adb -e emu kill || true' EXIT
+          timeout 300 bash -c 'until adb -e shell getprop sys.boot_completed 2>/dev/null | grep -q 1; do sleep 2; done'
+          adb -e install -g alarms/build/outputs/apk/debug/alarms-debug.apk
+          adb -e install alarms/build/outputs/apk/androidTest/debug/alarms-debug-androidTest.apk
+          adb -e shell appops set com.voiceharness.alarms SCHEDULE_EXACT_ALARM allow
+          timeout 60 adb -e shell am instrument -w com.voiceharness.alarms.test/com.voiceharness.alarms.AlarmFixture | tee result.txt
+          grep -q 'OK: set, edit, list, delete, expiry, and offline Android ringing' result.txt

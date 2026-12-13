@@ -177,6 +177,25 @@ class CompletionTests(unittest.TestCase):
                     app.start_completion(LOCAL, OFFER, CompletionRequest("Third"))
             self.assertIsNone(app.active)
 
+    def test_pinned_and_automatic_call_turns_request_the_same_incremental_ram(self):
+        from contextlib import nullcontext
+        from voice_harness.completion_work import CompletionOperation
+        for route, label, expected in ((LOCAL, "Call", 1), (AUTO, "Call", 1), (LOCAL, "Session reply", 0)):
+            with self.subTest(route=route, label=label):
+                context, runtime, placement = Mock(), Mock(), Mock()
+                context.job.label = label
+                context.harness.completion_memory.return_value = nullcontext(True)
+                placement.choose.return_value = Candidate("This PC")
+                runtime.resources.return_value = (2048, 0)
+                runtime.generate.return_value = CompletionResult("fixture", .1)
+                operation = CompletionOperation(placement, runtime, route, OFFER, CompletionRequest("prompt"))
+                operation(context, Event())
+                reserve = context.harness.completion_memory
+                self.assertEqual(reserve.call_count, expected)
+                if expected:
+                    self.assertEqual(reserve.call_args.args[1], 2048)
+                runtime.generate.assert_called_once()
+
     def test_automatic_local_completion_reserves_expected_host_ram(self):
         from voice_harness.admission import Admission
 

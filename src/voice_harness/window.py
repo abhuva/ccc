@@ -111,11 +111,11 @@ class Window(QWidget):
         controls = QHBoxLayout()
         layout.addLayout(controls)
         self.start = QPushButton("&Call")
-        self.start.clicked.connect(lambda: application.start_call(session_id=self.sessions.current.id))
+        self.start.clicked.connect(lambda: application.start_call(session_id=self.sessions.current.id, revision=self.sessions.revision))
         self.stop = QPushButton("&Stop")
         self.stop.clicked.connect(lambda: application.stop())
         self.review = QPushButton("I checked &delivery")
-        self.review.clicked.connect(application.acknowledge_delivery)
+        self.review.clicked.connect(lambda: application.acknowledge_delivery(self.delivery_id))
         controls.addWidget(self.start)
         controls.addWidget(self.stop)
         controls.addWidget(self.review)
@@ -196,6 +196,7 @@ class Window(QWidget):
         state = self.application.controls()
         if state.error:
             self.status.setText(state.error)
+        self.delivery_id = state.delivery_id
         pending = bool(state.delivery_review)
         self.start.setEnabled(state.can_call and self.sessions.current is not None)
         self.stop.setEnabled(state.can_stop)
@@ -339,7 +340,7 @@ class Window(QWidget):
         self.hermes.close_monitoring()
         self.application.close()
         self.decision_poll.stop()
-        if not self.application.stopped:
+        if not self.application.stopped or not self.hermes.runtime.stopped:
             event.ignore()
             self.decision_status.setText("Closing · waiting for local workers")
             self.decision_progress.setAccessibleName(self.decision_status.text())

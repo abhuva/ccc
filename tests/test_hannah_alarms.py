@@ -44,6 +44,20 @@ class HannahAlarmsTests(unittest.TestCase):
         finally:
             connection.close()
 
+    def test_public_listener_bounds_pending_and_rolling_requests(self):
+        from unittest.mock import patch
+        from time import monotonic
+        server = self.enterContext(bridge.Listener(0, self.queue, APP_KEY))
+        with patch.object(server, "shutdown_request") as reject:
+            for _ in range(16):
+                self.assertTrue(server.slots.acquire(False))
+            server.process_request("full", None)
+            reject.assert_called_once_with("full")
+            server.slots.release()
+            server.arrivals.extend([monotonic()] * 120)
+            server.process_request("rate", None)
+            reject.assert_called_with("rate")
+
     def test_scoped_http_delivers_all_four_actions_with_phone_results(self):
         public = self.start(APP_KEY)
         private = self.start(PHONE_KEY, phone=True)

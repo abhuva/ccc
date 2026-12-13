@@ -17,6 +17,18 @@ class StateTests(unittest.TestCase):
         self.state = State(self.path)
         self.harness = Harness(self.state)
 
+    def test_recent_jobs_use_the_activity_index_with_live_jobs_first(self):
+        from voice_harness.work_store import RECENT
+        from voice_harness.work_types import WorkRequest
+        queue = self.harness.queue
+        first, second, third = [queue.enqueue(WorkRequest("fixture")).scope.job_id for _ in range(3)]
+        queue.cancel(third)
+        self.assertEqual([row[0] for row in queue.recent(3)], [second, first, third])
+        with self.state.connect() as db:
+            plan = " ".join(row[-1] for row in db.execute("EXPLAIN QUERY PLAN " + RECENT, (50,)))
+        self.assertIn("work_activity", plan)
+        self.assertNotIn("TEMP B-TREE", plan)
+
     def test_job_submission_claim_and_cancel_have_single_owner(self):
         running, finish = Event(), Event()
 

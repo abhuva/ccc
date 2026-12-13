@@ -343,16 +343,17 @@ class PhoneTests(unittest.IsolatedAsyncioTestCase):
             return {"page": {"id": session, "messages": [], "before": None},
                     "busy": bool(sent and not stopped), "job": job, "stage": "Waiting for fixture"}
 
-        def send(session, text, *, phone_submission=None):
-            if phone_submission is not None:
-                authenticated, _ = phone_submission
-                self.assertEqual(authenticated, IDENTITY["Tailscale-User-Login"])
+        def send(session, text, *, phone_submission=None, revision=None):
+            authenticated, token = phone_submission
+            self.assertEqual(authenticated, IDENTITY["Tailscale-User-Login"])
+            if token == "a" * 32:
                 self.assertEqual(text, "Protected fixture")
-                return {"turn": "fixture-turn", "job": job, "status": "pending", "confirmed": False}
-            if sent and not stopped:
-                raise VoiceError("Laptop is busy.")
-            sent.append((session, text))
-            return job
+            else:
+                self.assertEqual(revision, "fixture")
+                if sent and not stopped:
+                    raise VoiceError("Laptop is busy.")
+                sent.append((session, text))
+            return {"turn": "fixture-turn", "job": job, "status": "pending", "confirmed": False}
 
         def stop(*, expected_job):
             stopped.append(expected_job)
@@ -396,10 +397,10 @@ class PhoneTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(pages, [(ident, 5), (ident, -1)])
         async with self.client.post(urls["send"], headers=headers, json={"text": "\udc00"}) as response:
             self.assertEqual(response.status, 400)
-        async with self.client.post(urls["send"], headers=headers, json={"text": "Fixture <b>text</b>"}) as response:
+        async with self.client.post(urls["send"], headers=headers, json={"text": "Fixture <b>text</b>", "submission": "b" * 32, "revision": "fixture"}) as response:
             self.assertEqual(response.status, 202)
-            self.assertEqual(await response.json(), {"job": job})
-        async with self.client.post(urls["send"], headers=headers, json={"text": "Duplicate"}) as response:
+            self.assertEqual((await response.json())["receipt"]["job"], job)
+        async with self.client.post(urls["send"], headers=headers, json={"text": "Duplicate", "submission": "c" * 32, "revision": "fixture"}) as response:
             self.assertEqual(response.status, 409)
         self.assertEqual(sent, [(ident, "Fixture <b>text</b>")])
 
@@ -460,15 +461,21 @@ class PhoneTests(unittest.IsolatedAsyncioTestCase):
             latest_reply_id=lambda selected: reply_id if selected == ident else None))
         self.gateway.chat = PhoneChat(application, self.gateway.authorize, self.gateway.saved_replies)
 
-        def capture_fixture(phone, *, session_id=None):
+        def capture_fixture(phone, *, session_id=None, revision=None):
+            self.assertEqual(revision, "shown")
             phone.bind_call(Event(), session_id=ident)
             phone.save_replay(reply_ids[session_id], clip)
             phone.finish("Fixture call ended.")
 
         self.gateway.start_call = capture_fixture
-        for selected, saved_reply in reply_ids.items():
+        refused = await self.connect("ptt", session=None)
+        async with asyncio.timeout(4):
+            self.assertIn("saved conversation", str(await refused.receive_json()))
+        await refused.close()
+        reply_id = reply_ids[ident]
+        for selected, saved_reply in [(ident, reply_id)]:
             with self.subTest(session=selected):
-                call = await self.connect("ptt", session=selected)
+                call = await self.connect("ptt", session=selected, revision="shown")
                 async with asyncio.timeout(4):
                     while (await call.receive_json())["type"] != "ended":
                         pass

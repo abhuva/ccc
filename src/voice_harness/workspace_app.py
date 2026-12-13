@@ -6,6 +6,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 from pathlib import Path, PurePosixPath
 from secrets import token_urlsafe
+from socket import SHUT_WR
 import sqlite3
 import sys
 from threading import Lock, Thread
@@ -35,9 +36,8 @@ from .workspace_websites import FRAME_SOURCES, WorkspaceWebsites
 from .hannah_tasks import HannahTasks
 from .hannah_tasks_remote import HannahTasksRemote
 from . import workspace_kin_tell
-from .task_documents import publish_documents
-from .task_prompts import prompt_path
-from .task_store import TaskStore, ident
+from .task_commands import task_command
+from .task_store import TaskStore
 
 
 WEB = Path(__file__).with_name("workspace_web")
@@ -128,9 +128,8 @@ def monitor_exchange(root, command, argument=None):
 
 
 class WorkspaceServer(ThreadingHTTPServer):
-    def __init__(self, root, assets=None, *, music=None):
+    def __init__(self, root, assets=None, *, music=None, jobs=None):
         self.explorer = WorkspaceExplorer(root)
-        self.code_graph = CodeGraphWorker(root)
         self.bases = BasesStore(root / "var")
         self.tasks = TaskStore(root.resolve() / "var" / "tasks")
         self.hannah_tasks = HannahTasks(root.resolve() / "var")
@@ -148,8 +147,9 @@ class WorkspaceServer(ThreadingHTTPServer):
         self.host = WorkspaceHost(root, assets, monitor_exchange)
         self.codex = CodexBridge(root / "var")
         self.processes = ProcessReadings(ProcessSampler(root.resolve(), self.voice_processes, self.codex.local_processes))
-        self.supernote = SupernoteImport(root / "var" / "supernote" / "inbox.sqlite3")
-        self.ocr = WorkspaceOCR(root / "var" / "ocr")
+        self.code_graph, self.ocr, self.supernote = jobs or (
+            CodeGraphWorker(root), WorkspaceOCR(root / "var" / "ocr"),
+            SupernoteImport(root / "var" / "supernote" / "inbox.sqlite3"))
         self.import_lock = Lock()
         self.import_selection = None
         self.prompt_file = None
@@ -379,7 +379,18 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
 
     def do_PUT(self):
         if not self.authorized():
-            return self.json(403, {"error": "Open the workspace from the Monitor launcher."})
+            self.json(403, {"error": "Open the workspace from the Monitor launcher."})
+            # A client may still be sending its body separately. Closing with
+            # unread bytes can reset the connection and discard the 403 on Windows.
+            # Finish the response first, then discard at most one small read.
+            if self.headers.get("Content-Length", "0") != "0":
+                try:
+                    self.connection.shutdown(SHUT_WR)
+                    self.connection.settimeout(.1)
+                    self.rfile.read1(8192)
+                except OSError:
+                    pass
+            return
         voice = self.path.removeprefix("/api/voice/") if self.path.startswith("/api/voice/") else None
         operator = self.path.removeprefix("/api/operator/") if self.path.startswith("/api/operator/") else None
         layout_request = self.path == "/api/workspaces"
@@ -442,7 +453,7 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
                     return self.json(200, {"path": "/".join(parts)})
                 return self.json(200, graph.index.query(data))
             if self.path == "/api/tasks":
-                return self.task_command(data)
+                return self.json(200, task_command(self.server.tasks, self.server.documents, data))
             if self.path == "/api/kin-tell":
                 result = workspace_kin_tell.request(self.server.root / "var", data)
                 return self.json(409 if "error" in result else 200, result)
@@ -584,37 +595,6 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             return {**self.server.documents.open_managed(directory, parts), "fragment": fragment}
         raise ValueError
 
-    def task_command(self, data):
-        if not isinstance(data, dict):
-            raise ValueError
-        store = self.server.tasks
-        store.prepare()
-        action = data.get("action")
-        if action == "open-inbox":
-            return self.json(200, self.server.documents.open_managed(store.directory, ("inbox.md",)))
-        if action == "detail":
-            return self.json(200, store.detail(data.get("id")))
-        if action == "prompt-list":
-            return self.json(200, store.prompt_choices())
-        if action == "open-prompt":
-            path = prompt_path(store.prompts, data.get("name"))
-            return self.json(200, self.server.documents.open_managed(store.prompts, (path.name,)))
-        if action == "activate-prompt":
-            return self.json(200, store.activate_prompt(data.get("name"), data.get("revision")))
-        if action == "open-task":
-            path = publish_documents(store, ident(data.get("id")))
-            return self.json(200, self.server.documents.open_managed(store.directory, ("documents", path.name)))
-        if action == "process-inbox":
-            result = store.process_inbox()
-        else:
-            result = store.change(data)
-        try:
-            publish_documents(store)
-        except (OSError, sqlite3.Error, VoiceError):
-            result["warning"] = " ".join(filter(None, (result.get("warning"),
-                "Work was saved. Markdown documents will refresh when opened.")))
-        return self.json(200, result)
-
     def exchange(self, command, argument=None):
         try:
             snapshot = monitor_exchange(self.server.root, command, argument)
@@ -655,13 +635,14 @@ def main():
         return 1
 
     from .workspace_music import WorkspaceMusic
+    from .workspace_jobs import clients
 
     app = QApplication(monitor_qt_args(sys.argv[0], software_rendering=args.software_rendering,
                                        windows=sys.platform == "win32"))
     app.setApplicationDisplayName("Voice Harness Monitor")
     root = args.root.resolve()
     music = WorkspaceMusic(root)
-    with WorkspaceServer(root, args.assets.resolve() if args.assets else None, music=music) as server:
+    with WorkspaceServer(root, args.assets.resolve() if args.assets else None, music=music, jobs=clients(root)) as server:
         window = WorkspaceWindow(server.origin, server.token, app, choose_recordings=server.select_recordings,
                                  choose_prompt=server.select_prompt_file, explorer=server.explorer,
                                  codex_directory=server.codex.local_worktree_root,

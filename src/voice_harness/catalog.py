@@ -5,6 +5,7 @@ from hashlib import sha256
 import json
 from uuid import uuid4
 
+from .private_storage import protect_directory
 from .contracts import VoiceError
 from .work_types import ArtifactRef, Lineage
 
@@ -22,6 +23,7 @@ class Catalog:
     def __init__(self, state):
         self.state = state
         self.root = state.path.parent / "artifacts"
+        protect_directory(self.root, self.root.glob("*.data"))
 
     def reference(self, *, media_type, source, revision, previous=None):
         """Register an external version without copying the repository or vault."""

@@ -9,9 +9,11 @@ NODE_WIDTH = 174
 NODE_HEIGHT = 34
 COLUMN_GAP = 242
 FOCUS_LIMIT = 90
-CORE = {"call", "harness", "contracts", "work_store", "work_types", "admission", "events"}
+CORE = {"call", "harness", "contracts", "work_store", "work_types", "admission", "events",
+        "task_runner", "task_store", "task_documents", "hermes_workflow", "model_offer", "exchange", "dictation"}
 ADAPTERS = {"playback", "recognizer", "window", "engine", "workspace_app", "workspace_window",
-            "monitor_ipc", "monitor", "phone", "audio_devices"}
+            "monitor_ipc", "monitor", "phone_server", "phone_audio", "microphone", "audio_devices",
+            "monitor_operator", "review_server", "node_worker", "codex_service", "session_view", "windows_process"}
 
 
 def module_name(path):
@@ -116,7 +118,7 @@ def layout(nodes, edges, focus=None):
             "height": max(y for _, y in positions.values()) + 63, "focus": focus}
 
 
-def link(files, facts, root):
+def link(files, facts, root, unavailable=()):
     modules = {module_name(path): path for path in files}
     bare_tests = {PurePosixPath(path).stem: path for path in files if path.startswith("tests/")}
     nodes, edges, references, findings = {}, {}, defaultdict(list), []
@@ -174,26 +176,43 @@ def link(files, facts, root):
             key = f"{path}::{symbol['key']}"
             nodes[key] = {"id": key, "label": symbol["name"], "kind": symbol["kind"],
                           "path": path, "line": symbol["line"]}
+    # Policy follows package initialization and missing sources as well as
+    # displayed imports. Keep implicit edges out of source-site cycle reports.
+    all_modules = {module_name(path): path for path in unavailable} | modules
+    dependencies = defaultdict(set)
+
+    def depend(path, name):
+        while name:
+            target = all_modules.get(name)
+            if target:
+                dependencies[path].add(target)
+            name = name.rpartition(".")[0]
+
+    forbidden_sites = defaultdict(list)
     for path in files:
         module = module_name(path)
+        depend(path, module.rpartition(".")[0])
         for level, name, imported, line in facts[path]["imports"]:
             base = import_base(module, path.endswith("/__init__.py"), level, name)
             provider = lookup(base, path)
             target = provider
+            required = base
             if imported and base and not has_export(provider, path, level, name, imported):
-                target = lookup(f"{base}.{imported}", path) or provider
+                required = f"{base}.{imported}"
+                target = lookup(required, path) or provider
+            depend(path, required)
             label = f"{base}.{imported}" if imported and base else base or imported
             if target and target != path:
                 add_edge("import", path, target, path, line)
             else:
                 references[path].append({"kind": "import", "label": label, "path": path, "line": line})
-            if is_core(path):
+            if module == "voice_harness" or module.startswith("voice_harness."):
                 dependency = module_name(target) if target else label
                 forbidden = (base.split(".")[0] in {"PyQt6", "PySide6", "sounddevice", "winreg"}
                              or any(dependency.startswith(f"voice_harness.{item}.")
                                     or dependency == f"voice_harness.{item}" for item in ADAPTERS))
                 if forbidden:
-                    findings.append({"kind": "boundary", "label": f"Core imports {label}", "path": path, "line": line})
+                    forbidden_sites[path].append((line, label))
         for scope, binding, parts, line in facts[path]["calls"]:
             source = f"{path}::{scope}" if scope else path
             target = resolve(path, binding, parts)
@@ -206,6 +225,21 @@ def link(files, facts, root):
         if facts[path]["error"]:
             findings.append({"kind": "coverage", "label": facts[path]["error"], "path": path, "line": 1})
     imports = [edge for edge in edges.values() if edge["kind"] == "import"]
+    core = {path for path in (*files, *unavailable) if is_core(path)}
+    for root_path in sorted(core):
+        queue = deque([root_path])
+        seen = set()
+        while queue:
+            path = queue.popleft()
+            if path in seen:
+                continue
+            seen.add(path)
+            for line, label in forbidden_sites[path]:
+                findings.append({"kind": "boundary", "label": f"{module_name(root_path)} depends on {label}",
+                                 "path": path, "line": line})
+            core.update(dependencies[path])
+            queue.extend(target for target in sorted(dependencies[path])
+                         if module_name(target).rsplit(".", 1)[-1] not in ADAPTERS)
     groups, assigned = components(files, [(edge["from"], edge["to"]) for edge in imports])
     for edge in imports:
         index = assigned[edge["from"]]
@@ -213,7 +247,7 @@ def link(files, facts, root):
             findings.append({"kind": "cycle", "label": f"Import cycle via {edge['to']}", **edge["sites"][0]})
     graph = layout({path: nodes[path] for path in files}, [edge_shape(edge) for edge in imports])
     return {"files": files, "nodes": nodes, "edges": list(edges.values()), "references": dict(references),
-            "findings": findings, "graph": graph, "root": root}
+            "findings": findings, "graph": graph, "root": root, "coreDependencies": sorted(core)}
 
 
 def edge_shape(edge):

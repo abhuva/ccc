@@ -275,6 +275,34 @@ class SessionWorkflowTests(unittest.TestCase):
         self.assertIn("stopped", self.app.operation_status["stage"])
         self.assertEqual(self.app.operator_session()["page"]["messages"], [])
 
+    def test_operator_requires_pinned_destinations_and_returns_one_saved_turn(self):
+        from voice_harness.monitor_operator import OperatorService
+        operator = OperatorService(self.app, None)
+        session = self.app.sessions.get()
+        request = {"id": session.id, "text": "Fixture", "submission": "a" * 32}
+        for revision in (None, "outdated"):
+            with self.subTest(revision=revision), self.assertRaisesRegex(VoiceError, "destination changed"):
+                operator.dispatch("session_send", {**request, "revision": revision})
+        self.assertIsNone(self.app.active)
+        self.assertIsNone(self.app.phone_submission("desktop", session.id, request["submission"]))
+        request["revision"] = self.app.session_revision(session)
+
+        def replies(request, _stop):
+            yield DeliveryConfirmed()
+            yield ReplyText("Synthetic reply.")
+            yield ReplyCompleted()
+
+        with (patch.object(self.settings, "credentials", return_value=("fixture", "fixture")),
+              patch("voice_harness.session_runtime.KindroidClient", return_value=SimpleNamespace(send=replies)) as client):
+            operator.dispatch("session_send", request)
+            self.assertTrue(self.finished.wait(3))
+            operator.dispatch("session_send", request)
+            client.assert_called_once()
+        saved = self.app.phone_submission("desktop", session.id, request["submission"])
+        self.assertEqual(saved["status"], "complete")
+        with self.assertRaisesRegex(VoiceError, "different saved message"):
+            operator.dispatch("session_send", {**request, "text": "Changed"})
+
     def test_phone_submission_retry_and_receipt_survive_restart(self):
         session = self.app.sessions.get()
         ID = "f" * 32
@@ -300,6 +328,8 @@ class SessionWorkflowTests(unittest.TestCase):
                          (accepted["turn"], "complete", True))
         self.assertEqual(reopened.phone_submission(login, session.id, ID), receipt)
         self.assertIsNone(reopened.phone_submission("other@example.invalid", session.id, ID))
+        with self.assertRaisesRegex(VoiceError, "cannot be reused"):
+            reopened.send_session_text(session.id, "Fixture", phone_submission=("other@example.invalid", ID))
         with self.assertRaisesRegex(VoiceError, "different saved message"):
             reopened.send_session_text(session.id, "Different", phone_submission=(login, ID))
         self.assertEqual(sent, ["Fixture"])
@@ -354,6 +384,7 @@ class SessionWorkflowTests(unittest.TestCase):
                 completed.set()
 
         with (patch.object(resumed.placement, "choose", return_value=local),
+              patch.object(resumed.completion, "resources", return_value=(1024, 0)) as budget,
               patch.object(resumed.completion, "generate", side_effect=generate),
               patch("voice_harness.call.capture_turn", side_effect=capture),
               patch.object(resumed.sessions, "settle", side_effect=settle)):
@@ -363,6 +394,7 @@ class SessionWorkflowTests(unittest.TestCase):
             finally:
                 resumed.stop(phone)
             self.assertTrue(self.finished.wait(3), self.events)
+        budget.assert_called_once_with(offer)
         self.assertEqual(requests[1].history, (("Typed first", "Synthetic answer 1"),))
         self.assertEqual(requests[1].system, "Answer briefly")
         self.assertEqual(resumed.sessions.history(session.id)[-1], ("Voice next", "Synthetic answer 2"))
@@ -395,7 +427,7 @@ class SessionWorkflowTests(unittest.TestCase):
         self.assertIn("unresolved", view["delivery_review"])
         with self.assertRaisesRegex(VoiceError, "unresolved delivery"):
             self.app.send_session_text(session.id, "Second send")
-        self.app.acknowledge_delivery()
+        self.app.acknowledge_delivery(self.app.controls().delivery_id)
         self.assertIsNone(self.app.harness.state.pending_delivery())
         self.assertNotIn("synthetic-id", self.app.sessions.path.read_bytes().decode("utf-8", "ignore"))
 

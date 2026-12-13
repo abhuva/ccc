@@ -77,16 +77,51 @@ export const sessions = {
     root.append(paging, history);
     const text = resizableComposer(root, "Type a message", "session-composer", { rows: 2 });
     const controls = element("div", "voice-actions");
+    const receiptKey = "session-send";
+    let pending = JSON.parse(sessionStorage.getItem(receiptKey) || "null");
+    let draftRevision, submitting = false;
+    if (pending) note.textContent = "An earlier submission needs checking. Retry the same message to recover it.";
+    text.addEventListener("input", () => {
+      if (!text.value) draftRevision = undefined;
+      else draftRevision ??= current?.revision;
+    });
     const submit = button(controls, "Send", async () => {
       const draft = text.value;
-      if (!draft.trim()) return;
-      if (await send("session_send", { id: current.id, text: draft }) !== undefined) {
-        if (text.value === draft) text.value = "";
-        page = null;
-        renderPage();
+      if (!draft.trim() || submitting) return;
+      const { id, revision, label } = current;
+      submitting = true;
+      try {
+        const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(draft.trim()));
+        const digest = Array.from(new Uint8Array(bytes)).join(".");
+        if (draft !== text.value || current?.id !== id || current.revision !== revision) return;
+        const retry = pending?.id === id && pending.digest === digest;
+        if (pending && !retry &&
+            !window.confirm("The previous send is unresolved. Have you checked it and want a new submission?")) return;
+        const original = retry ? pending.revision : draftRevision;
+        if (original && original !== revision &&
+            !window.confirm("The destination changed. Authorize this draft for " + label + "?")) return;
+        // A retry preserves the ID even after reauthorization. The host checks
+        // for an existing receipt before allowing any new provider effect.
+        const submission = retry ? pending.submission : crypto.randomUUID().replaceAll("-", "");
+        pending = { id, revision, digest, submission };
+        sessionStorage.setItem(receiptKey, JSON.stringify(pending));
+        if (await send("session_send", { id, revision, text: draft, submission }) !== undefined) {
+          sessionStorage.removeItem(receiptKey);
+          pending = null;
+          if (text.value === draft && current?.id === id) {
+            text.value = "";
+            draftRevision = undefined;
+          }
+          page = null;
+          renderPage();
+        }
+      } catch {
+        note.textContent = "Could not verify the submission. Check the conversation before trying again.";
+      } finally {
+        submitting = false;
       }
     }, true);
-    const start = button(controls, "Call", () => send("session_call", current.id), true);
+    const start = button(controls, "Call", () => send("session_call", { id: current.id, revision: current.revision }), true);
     const stop = button(controls, "Stop", () => send("session_stop", current.operation.id));
     const replay = button(controls, "Play last reply", () => send("session_play", current.id));
     const refresh = button(controls, "Refresh history", async () => {
@@ -97,7 +132,7 @@ export const sessions = {
         history.scrollTop = history.scrollHeight;
       }
     });
-    const review = button(controls, "I checked delivery", () => send("acknowledge_delivery"));
+    const review = button(controls, "I checked delivery", () => send("acknowledge_delivery", current.controls.delivery_id));
     root.append(controls);
     const operation = status(root);
     const delivery = status(root);
@@ -140,7 +175,7 @@ export const sessions = {
       }
       const profile = JSON.stringify([current.model_id, current.prompt_id, current.label]);
       if (lastSession !== current.id) {
-        if (lastSession !== undefined) text.value = "";
+        if (lastSession !== undefined) { text.value = ""; draftRevision = undefined; }
         page = null;
       } else if (lastProfile !== profile) {
         page = null;
