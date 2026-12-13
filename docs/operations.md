@@ -1804,6 +1804,8 @@ choice or assign a different worker.
 ## Hannah tools in Voice Harness
 
 For typed and spoken API turns, see [local tool routing and optional reports](hannah-tools.md).
+Open [Chat → Kin Tell](hannah-tools.md#manage-reports-in-monitor) to edit
+observations, inspect the six reports, pause sources or sync changes.
 This route keeps service tokens on the harness side. The existing cloud Apps below
 remain available for separate deployments. Enable only one execution route per App.
 

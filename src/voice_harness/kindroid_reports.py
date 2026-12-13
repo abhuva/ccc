@@ -13,7 +13,7 @@ import sqlite3
 import time
 from urllib.parse import urlsplit
 
-from .context_reports import ContextStore
+from .context_reports import ContextStore, MANUAL, SLOT_KEYS
 
 
 def send(path, secret, batch):
@@ -26,7 +26,7 @@ def send(path, secret, batch):
             raise ValueError("Missing webhook acknowledgment.")
 
 
-def publish(directory, *, resolve=None):
+def _configuration(directory):
     config = json.loads((directory / "hannah-reports.json").read_text("utf-8-sig"))
     receiver = json.loads((directory / "receiver.json").read_text("utf-8-sig"))
     url = urlsplit(config["webhook"])
@@ -39,10 +39,22 @@ def publish(directory, *, resolve=None):
         raise ValueError
     audience = "kindroid:" + sha256(kin.encode()).hexdigest()
     destination = sha256((audience + config["webhook"]).encode()).hexdigest()
+    return destination, audience, set(sources) | {MANUAL}, url, kin, secret
+
+
+def report_scope(directory):
+    """Only non-credential fields may cross the operator boundary."""
+    return _configuration(directory)[:3]
+
+
+def publish(directory, *, resolve=None, expected=None):
+    destination, audience, sources, url, kin, secret = _configuration(directory)
+    if expected is not None and destination != expected:
+        raise ValueError("Report destination changed.")
     store = ContextStore(directory)
     if resolve is not None:
         # After operator reconciliation, also clear any partially delivered slots on the next sync.
-        store.finish(destination, resolve, {f"harness_report_{n:02}": {"members": []} for n in range(1, 7)})
+        store.finish(destination, resolve, {key: {"members": []} for key in SLOT_KEYS}, resolved=True)
         return 0
     now = int(time.time())
     claim = store.claim(destination, audience, set(sources), now)
@@ -77,8 +89,16 @@ def main():
             return
         while True:
             print("Checking approved observations…", flush=True)
-            count = publish(args.state, resolve=args.resolve)
-            print(f"Report slots updated: {count}", flush=True)
+            try:
+                count = publish(args.state, resolve=args.resolve)
+            except RuntimeError as error:
+                if not args.watch:
+                    raise
+                # Another publisher may be in flight. A pending claim blocks
+                # every send until acknowledged or explicitly reconciled.
+                print(str(error), flush=True)
+            else:
+                print(f"Report slots updated: {count}", flush=True)
             if not args.watch:
                 break
             time.sleep(300)

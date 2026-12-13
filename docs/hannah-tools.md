@@ -4,7 +4,7 @@ description: Route Kindroid action requests through the voice host and optionall
 kind: guide
 scope: voice-harness
 status: current
-reviewed: 2026-12-12
+reviewed: 2026-12-13
 ---
 
 # Hannah tools and reports
@@ -130,6 +130,43 @@ The reporter runs separately and never posts a chat message as Marc.
    `py -3 -m voice_harness.kindroid_reports --resolve VERSION` with the
    reported number. The next sync replaces or clears all six slots.
 
+### Manage reports in Monitor
+
+Open **Chat → Kin Tell**. If your sidebar is customized, open **Modules**,
+search for **Kin Tell** and open the panel there. Check the owner at the top
+before editing. Monitor reads the local report store by default. To manage
+the Office PC store instead, put `{"host":"office-pc"}` in the Monitor
+root's `var/kin-tell-office.json`. This uses the existing trusted SSH alias
+and the Office checkout at `Documents\GitHub\voice-harness`. Install the
+same report modules on the owner and restart its watcher after upgrading.
+Keep the webhook and receiver credentials on the owner. If Office PC is
+unreachable, Monitor shows an error and does not switch to a local store.
+
+- **Observations** shows active facts, priority, remaining lifetime and slot.
+  Add a one-line note and choose a lifetime of 1–10,080 minutes. Notes start
+  private. Tick **Share with Hannah** to include the note for this Kin.
+  A higher priority gets space first. Editing with zero minutes keeps the
+  current expiry. Deleting a receipt leaves the underlying task or alarm intact.
+  A producer may replace its observations. Global observations can also be
+  visible to other configured destinations.
+- **Reports** compares the next six slots with the last acknowledged text.
+  Expand a slot to inspect the text, size, observation count and expiry.
+  Acknowledged text is a local record and can have expired on Kindroid.
+- **Sources** pauses or resumes manual notes or an approved producer for
+  this Kin. Pausing takes effect on the next sync. It leaves local tool
+  permissions unchanged. Approve new producers in the reporter configuration.
+- **Delivery** shows the last check, last acknowledgment, changed slot count
+  and any unconfirmed version. Checks still update the timestamp while a
+  pending claim blocks sending. **Refresh** reads the latest state. **Sync now**
+  immediately sends changed slots and clears withdrawn ones. The scheduled
+  watcher and manual sync use the same delivery claim. If a delivery is
+  unconfirmed, follow the reconciliation steps above. The watcher can keep
+  checking but cannot send again while the claim is pending.
+
+Only the panel can write notes under `operator.manual`. Producers must use
+their own source name. The panel refreshes periodically while visible.
+If an edit conflicts with a producer update, cancel the edit and refresh.
+
 ### Adding observations
 
 A local producer uses the shared store. This synthetic example explicitly
@@ -166,6 +203,9 @@ effective capacity are provider-dependent.
 Run `.\scripts\test.ps1 -Pattern 'test_hannah*.py'` with Node.js available.
 Synthetic tests cover split streams, local writes, App code, phone receipts,
 restart, expiry, visibility, stale data, forged requests and lost acknowledgments.
+Run `scripts/test.ps1 -Pattern test_workspace.py` with the Monitor runtime
+for the embedded Kin Tell controls. The panel fixture uses temporary data and
+a simulated delivery.
 
 For live acceptance, first obtain Marc's explicit approval for a disposable
 conversation, the reads, service writes and temporary reports. With native
