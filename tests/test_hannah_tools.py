@@ -15,6 +15,7 @@ from voice_harness.exchange import Exchange, receive_exchange
 from voice_harness.hannah_tasks import HannahTasks
 from voice_harness.hannah_tasks_http import HannahTasksServer
 from voice_harness.hannah_tools import ACTIONS, payload, receipt, run_tool, service
+from voice_harness.kin_tell import execute
 from voice_harness.phone_audio import PhoneAudio
 from voice_harness.provider import KindroidClient, decode_reply, history_rows, reply_events
 from voice_harness.reply import receive_reply
@@ -79,6 +80,14 @@ class HannahToolTests(unittest.TestCase):
         self.assertEqual(list(events(ALARM, Event()))[1].arguments["label"], "Sunday 10 AM")
         self.assertEqual([e.text for e in events("a<b", Event()) if isinstance(e, ReplyText)], ["a", "<b"])
 
+    def test_one_live_call_is_independent_of_surrounding_prose(self):
+        for before, after in [("", " Done."), ("One moment. ", ""), ("Here: ", " I'll check."),
+                              ("“", "”"), ("~~~\n", "\n~~~"), ("First.\n", "\nLast.")]:
+            with self.subTest(before=before, after=after):
+                result = list(events(before + TASK + after, Event()))
+                self.assertEqual([e.name for e in result if isinstance(e, ToolIntent)], ["hannah-tasks.add_task"])
+                self.assertEqual("".join(e.text for e in result if isinstance(e, ReplyText)), before + after)
+
     def test_no_handler_preserves_prose_and_inert_example(self):
         completed = []
         chunks = (part for part in ["Example.\n", TASK])
@@ -112,6 +121,39 @@ class HannahToolTests(unittest.TestCase):
         self.assertIsNone(run_tool(reopened, self.settings, turn, DESTINATION, intent, Event(), print))
         self.assertEqual(len(HannahTasks(self.path).find_open("")["tasks"]), 1)
 
+    def test_alarm_list_reaches_kin_tell_only_after_dispatch_and_sharing(self):
+        program = "hannah-alarms.list_alarms"
+        call = '<kr_action>{"type":"program","program":"hannah-alarms.list_alarms","input":{}}</kr_action>'
+        alarm = dict(id=str(uuid4()), displayAt="Sunday 10:00", label="Fixture alarm")
+        (self.path / "receiver.json").write_text(json.dumps(dict(secret="a" * 64, kin="fixture", version=0)))
+        (self.path / "hannah-reports.json").write_text(json.dumps(dict(
+            enabled=True, webhook="https://in.kinusercontent.com/fixture", sources=[program])))
+
+        def phone(connection, token, group, data):
+            self.assertEqual((group, data["action"]), ("hannah-alarms", "list"))
+            return dict(requestId=data["requestId"], state="applied", alarms=[alarm])
+
+        with patch("voice_harness.hannah_tools.post", side_effect=phone) as send:
+            self.exchange(call)
+            self.assertIn(alarm["id"], self.published[-1].body)
+            self.assertEqual(execute(self.path, {"action": "read"})["total"], 0)
+            self.config["report_actions"] = [program]
+            self.configure()
+            send.reset_mock()
+            self.exchange("I'll check. " + call + " One moment.")
+            send.assert_called_once()
+            self.assertNotIn("kr_action", "".join(self.spoken))
+
+        panel = execute(self.path, {"action": "read"})
+        self.assertEqual(panel["total"], 2)
+        heading, item = panel["observations"]
+        self.assertIn("Phone alarms", heading["text"])
+        self.assertEqual(item["source"], program)
+        self.assertEqual(item["expires"] - item["observed"], 1800)
+        self.assertIn("Sunday 10:00 Fixture alarm", item["text"])
+        self.assertIn(alarm["id"], item["text"])
+        self.assertIn(alarm["id"], panel["reports"][item["slot"] - 1]["next"]["text"])
+
     def test_only_tool_and_private_http_requests(self):
         server = self.enterContext(HannahTasksServer(self.path, 0, TOKEN))
         Thread(target=server.serve_forever, kwargs={"poll_interval": .025}, daemon=True).start()
@@ -125,8 +167,8 @@ class HannahToolTests(unittest.TestCase):
         self.assertIn("—", task["title"])
         self.assertEqual(self.published[-1].speaker, "System")
 
-    def test_invalid_quoted_multiple_disabled_wrong_kin_and_interrupted(self):
-        for raw in [TASK[:-4], TASK + TASK, "Example: " + TASK, '"' + TASK + '"', "~~~\n" + TASK + "\n~~~",
+    def test_invalid_multiple_disabled_wrong_kin_and_interrupted(self):
+        for raw in [TASK[:-4], TASK + TASK, "First " + TASK + " then " + ALARM,
                     TASK.replace("Test task", "</kr_action> hidden tool-call"),
                     TASK.replace('"title":', '"title":"x","title":'), TASK.replace("add_task", "delete_task"),
                     TASK.replace('"input":{', '"input":{"action":"update",')]:

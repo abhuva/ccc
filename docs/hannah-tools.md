@@ -75,12 +75,15 @@ Other grants are `hannah-tasks.find_tasks`, `hannah-tasks.update_task`,
 Remove the file to disable future dispatches. A call or an API key alone
 grants no local actions.
 
-The parser accepts a single complete program envelope on its own line at
-the beginning or end of a successful live reply. It rejects ambiguous,
-malformed or multiple requests. A turn containing a literal opening tag in
-Marc's input also disables dispatch for that reply. Raw JSON, refreshed history and replay cannot
-dispatch. The tag is plain model output. An exact imitation can look identical
-to a real request. Enable only operations you trust this Kin to request.
+Hannah can place one complete `<kr_action>` request anywhere in a successful
+live reply, including between sentences on the same line. Surrounding text
+and Markdown have no effect. Even a quoted example can run if it contains a
+valid request for an enabled action. Enable only operations you trust this Kin
+to request.
+
+Malformed or multiple requests cannot run. A literal opening tag in Marc's
+input also disables dispatch for that reply. Raw JSON, refreshed history and
+replay cannot dispatch.
 Keep the harness profile and conversation private.
 
 If the service cannot confirm a write, check the task list or phone before
