@@ -115,7 +115,16 @@ class WorkspaceTests(unittest.TestCase):
         self.server = self.launch()
 
     def launch(self):
-        server = self.enterContext(WorkspaceServer(self.root))
+        server = WorkspaceServer(self.root)
+        # Production close bounds its UI wait. TemporaryDirectory on Windows
+        # also needs every discovery worker to release its SQLite handle.
+        def wait_for_discovery():
+            for worker in server.explorer.workers:
+                worker.join(timeout=3)
+                self.assertFalse(worker.is_alive(), "Explorer discovery did not stop")
+
+        self.addCleanup(wait_for_discovery)
+        self.enterContext(server)
         thread = Thread(target=server.serve_forever, kwargs={"poll_interval": .025}, daemon=True)
         thread.start()
         self.addCleanup(server.shutdown)
@@ -1242,11 +1251,7 @@ views:
         window.load_workspace()
         page = window.web_view.page()
 
-        def wait_for(source):
-            deadline = monotonic() + 10
-            while not run_javascript(page, source):
-                self.assertLess(monotonic(), deadline, source)
-                QTest.qWait(20)
+        _, wait_for = page_controls(lambda: page, 10)
 
         def click(label):
             expr = f"[...document.querySelectorAll('.kin-tell button')].find(b => b.textContent === '{label}')"

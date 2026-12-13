@@ -483,8 +483,6 @@ class PhoneTests(unittest.IsolatedAsyncioTestCase):
                 key = (IDENTITY["Tailscale-User-Login"], ident, saved_reply)
                 self.assertEqual(self.gateway.saved_replies.get(key), clip)
 
-        # Exchange real media on loopback without depending on runner NICs or firewall rules.
-        self.enterContext(patch("aioice.ice.get_host_addresses", return_value=["127.0.0.1"]))
         client = RTCPeerConnection(RTCConfiguration(iceServers=[]))
         self.addAsyncCleanup(client.close)
         incoming = asyncio.Queue()
@@ -642,8 +640,6 @@ class PhoneTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.gateway.receivers(), ())
 
     async def test_webrtc_sends_microphone_and_receives_synthesized_audio(self):
-        # Exchange real media on loopback without depending on runner NICs or firewall rules.
-        self.enterContext(patch("aioice.ice.get_host_addresses", return_value=["127.0.0.1"]))
         client = RTCPeerConnection(RTCConfiguration(iceServers=[]))
         self.addAsyncCleanup(client.close)
         microphone = PhoneAudio("rtc")
