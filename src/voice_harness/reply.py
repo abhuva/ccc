@@ -7,15 +7,15 @@ from queue import Empty, Full, Queue
 from threading import Event
 import time
 
-from .contracts import DeliveryConfirmed, ReplyCompleted, ReplyFailed, ReplyText, VoiceError
+from .contracts import DeliveryConfirmed, ReplyCompleted, ReplyFailed, ReplyText, ToolIntent, VoiceError
 from .segments import SentenceSegments
 from .telemetry import online
 
 
 def receive_reply(speaker, open_stream, stop, stage, update, *, interrupt=None,
-                  delivery=lambda _status: None, complete_text=lambda _text: None, timing=None,
+                  delivery=lambda _status: None, complete_text=lambda _text, _intent: None, timing=None,
                   telemetry=None, reply_label="Kindroid", interrupt_before_confirmation=False,
-                  connect=None, playback_job=lambda _stop: nullcontext()):
+                  connect=None, playback_job=lambda _stop: nullcontext(), on_intent=None):
     speech = Queue(maxsize=8)
     failed = Event()
     input_done = Event()
@@ -67,6 +67,7 @@ def receive_reply(speaker, open_stream, stop, stage, update, *, interrupt=None,
     last_update = 0.0
     playing = None
     complete = False
+    intent = None
     with ThreadPoolExecutor(max_workers=1, thread_name_prefix="reply-playback") as player:
         def enqueue(piece):
             nonlocal playing
@@ -97,15 +98,21 @@ def receive_reply(speaker, open_stream, stop, stage, update, *, interrupt=None,
                         if not confirmed.is_set():
                             delivery(event.delivery)
                         raise VoiceError(event.message)
+                    # Preserve display metadata even when this caller cannot execute tools.
+                    if isinstance(event, ToolIntent) and confirmed.is_set() and intent is None:
+                        intent = event
+                        continue
                     if isinstance(event, ReplyCompleted):
-                        if not confirmed.is_set() or not reply.strip():
+                        if not confirmed.is_set() or not (reply.strip() or intent):
                             raise VoiceError("The reply connector completed without reply text.")
-                        complete_text(reply)
+                        complete_text(reply if reply.strip() else "", intent)
                         complete = True
                         break
                     if not isinstance(event, ReplyText) or not confirmed.is_set():
                         raise VoiceError("The reply connector violated its delivery protocol.")
                     delta = event.text
+                    if intent is None and not reply and on_intent:
+                        delta = delta.lstrip()
                     if not delta:
                         continue
                     if not reply:
@@ -132,6 +139,8 @@ def receive_reply(speaker, open_stream, stop, stage, update, *, interrupt=None,
             if speaker is not None:
                 enqueue(segments.finish())
             input_done.set()
+            if complete and intent is not None and on_intent is not None and not provider_stop.is_set():
+                on_intent(intent, provider_stop)
             if playing is not None:
                 playing.result()
             if reply:

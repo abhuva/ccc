@@ -234,6 +234,17 @@ function transcript(call, message) {
   speaker.textContent = message.speaker;
   text.textContent = message.body;
   delivery.textContent = message.status;
+  if (message.tool_call && !row.querySelector(".phone-tool")) {
+    const details = document.createElement("details");
+    details.className = "phone-tool";
+    const summary = document.createElement("summary");
+    summary.textContent = "tool-call";
+    summary.title = message.tool_call;
+    const data = document.createElement("pre");
+    data.textContent = message.tool_call;
+    details.append(summary, data);
+    row.append(details);
+  }
   replayAvailability(call, message.id, call.replayIds.has(message.id));
   if (follow) conversation.scrollTop = conversation.scrollHeight;
 }

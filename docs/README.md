@@ -28,6 +28,7 @@ Office Pi review handles selected committed files through its own job contract.
 - [Capture ideas and manage tasks in Monitor](operations.md#task-planning).
 - [Collect and review personal tasks in Hannah Tasks](operations.md#hannah-tasks).
 - [Set and manage phone alarms with Hannah](operations.md#hannah-alarms).
+- [Run Hannah's tools locally and send optional context reports](hannah-tools.md).
 - [Pull and read Supernote notebooks in Monitor](operations.md#import-a-supernote-notebook).
 - [Save workspaces, navigate the map, and customize themes](operations.md#named-workspaces).
 - [Connect and monitor Hermes chat](operations.md#hermes-chat).

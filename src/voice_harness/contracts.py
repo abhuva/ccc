@@ -56,6 +56,7 @@ class Message:
     body: str
     status: str = ""
     origin: str = "API"
+    tool_call: str = field(default="", repr=False)
 
 
 class AcceptAudio(Protocol):
@@ -122,6 +123,13 @@ class ReplyText:
 
 
 @dataclass(frozen=True)
+class ToolIntent:
+    name: str
+    arguments: dict = field(repr=False)
+    details: str = field(default="", compare=False, repr=False)
+
+
+@dataclass(frozen=True)
 class ReplyCompleted:
     pass
 
@@ -132,7 +140,7 @@ class ReplyFailed:
     delivery: Literal["confirmed", "uncertain", "not_sent"] = "uncertain"
 
 
-ReplyEvent = DeliveryConfirmed | ReplyText | ReplyCompleted | ReplyFailed
+ReplyEvent = DeliveryConfirmed | ReplyText | ToolIntent | ReplyCompleted | ReplyFailed
 
 
 class ReplyStream(Iterator[ReplyEvent], Protocol):

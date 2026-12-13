@@ -123,7 +123,8 @@ class PhoneAudio:
         self.event("status", text=text)
 
     def message(self, message):
-        self.event("message", id=message.id, speaker=message.speaker, body=message.body, status=message.status)
+        self.event("message", id=message.id, speaker=message.speaker, body=message.body, status=message.status,
+                   tool_call=message.tool_call)
 
     def finish(self, text):
         self.event("ended", text=text)

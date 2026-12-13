@@ -40,6 +40,7 @@ class SessionStoreTests(unittest.TestCase):
                 # Recreate the previous schema while keeping the legacy rows.
                 db.execute("DROP INDEX session_transcript_time")
                 db.execute("ALTER TABLE turn DROP COLUMN transcript_time")
+                db.execute("ALTER TABLE turn DROP COLUMN tool_call")
                 db.execute("DROP TABLE kindroid_history")
                 db.execute("DROP TABLE kindroid_history_cursor")
                 db.execute("PRAGMA user_version = 2")
@@ -141,6 +142,36 @@ class SessionWorkflowTests(unittest.TestCase):
     def close_app(app):
         app.close()
         app.release_models()
+
+    def test_typed_kindroid_intent_saves_pill_and_system_receipt_and_reports_when_granted(self):
+        from voice_harness.context_reports import ContextStore
+
+        local = self.settings.local
+        program = "hannah-tasks.add_task"
+        (local / "hannah-tools.json").write_text(
+            '{"kin":"KINDROID_AI_ID","hannah-tasks":"local","actions":["hannah-tasks.add_task"],'
+            '"report_actions":["hannah-tasks.add_task"]}')
+        session = self.app.sessions.get()
+        chunks = (part for part in ('<kr_act', 'ion>{"type":"program","program":"hannah-tasks.add_task",',
+                                    '"input":{"title":"Synthetic message"}}</kr_action>'))
+        with (patch.object(self.settings, "credentials", return_value=("fixture", "fixture")),
+              patch.object(self.settings, "reply_key", return_value="fixture"),
+              patch("PyQt6.QtNetwork.QNetworkAccessManager"),
+              patch("voice_harness.provider.stream_reply", return_value=chunks) as send):
+            self.app.send_session_text(session.id, "Record a task")
+            self.assertTrue(self.finished.wait(5), self.events)
+            send.assert_called_once()
+        rows = self.app.transcript_page(session.id)["messages"]
+        self.assertEqual([row["speaker"] for row in rows], ["Marc", "Hannah", "System"])
+        self.assertEqual(rows[1]["body"], "")
+        self.assertIn("Synthetic message", rows[1]["tool_call"])
+        self.assertFalse(self.app.transcript_page(session.id)["has_reply"])
+        self.assertIn("Saved task", rows[-1]["body"])
+        self.assertFalse(self.app.sessions.history(session.id))
+        with ContextStore(local).connect() as db:
+            row = db.execute("SELECT source, text FROM observation").fetchone()
+        self.assertEqual(row[0], program)
+        self.assertIn("Synthetic message", row[1])
 
     def test_restart_recovers_provider_confirmation_before_claim_cleanup(self):
         app = self.app

@@ -327,6 +327,7 @@ class WorkspaceTests(unittest.TestCase):
             if command == "session_refresh_history":
                 self.monitor.commands.append((command, argument))
                 session["page"]["messages"] = [{"id": "kindroid-history-1", "body": "**Fixture** <img src=x>",
+                                                 "tool_call": '{"program":"fixture","input":{"title":"<img src=x>"}}',
                                                  "speaker": "Hannah", "origin": "Kindroid text"}]
                 session["operation"] = {"stage": "Kindroid history refreshed · 1 new message."}
                 return None
@@ -357,6 +358,21 @@ class WorkspaceTests(unittest.TestCase):
         javascript(f"{refresh}.click()")
         wait_for("document.querySelector('.sessions-view .message-markdown')?.textContent === '**Fixture** <img src=x>'")
         self.assertFalse(javascript("Boolean(document.querySelector('.sessions-view .message-markdown :is(strong, img)'))"))
+        pill = "document.querySelector('.sessions-view .session-tool')"
+        preview = "document.querySelector('.sessions-view .session-tool-preview')"
+        wait_for(f"{pill}?.textContent === 'tool-call'")
+        self.assertFalse(javascript(f"{preview}.matches(':popover-open')"))
+        javascript(f"{pill}.dispatchEvent(new PointerEvent('pointerenter', {{pointerType:'mouse'}}))")
+        wait_for(f"{preview}.matches(':popover-open')")
+        self.assertTrue(javascript(f"""(() => {{
+            const rect = {preview}.getBoundingClientRect();
+            return rect.width > 0 && rect.height > 0 && rect.left >= 0 && rect.right <= innerWidth
+                && rect.top >= 0 && rect.bottom <= innerHeight;
+        }})()"""))
+        self.assertEqual(javascript(f"{preview}.textContent"), session["page"]["messages"][0]["tool_call"])
+        self.assertFalse(javascript(f"Boolean({preview}.querySelector('img'))"))
+        javascript(f"{pill}.dispatchEvent(new PointerEvent('pointerleave'))")
+        wait_for(f"!{preview}.matches(':popover-open')")
         self.assertIn(("session_refresh_history", ident), self.monitor.commands)
         session["provider"] = "local"
         wait_for(f"{refresh}?.hidden === true")
@@ -1237,6 +1253,76 @@ views:
         self.assertEqual(self.server.tasks.inbox.read_bytes(), b"")
         self.assertEqual(self.request("PUT", endpoint, {"action": "process-inbox"}), (200, {"added": 0}))
         self.assertEqual(len(self.request("GET", endpoint)[1]["tasks"]), 1)
+
+    def test_kin_tell_requires_monitor_auth_and_pairing(self):
+        endpoint = "/api/kin-tell"
+        self.assertEqual(self.request("PUT", endpoint, {"action": "read"}, auth=False)[0], 403)
+        self.assertEqual(self.request("PUT", endpoint, {"action": "sync"}, auth=False)[0], 403)
+        self.assertEqual(self.request("PUT", endpoint, {"action": "read"})[0], 409)
+        self.assertIn("kinTell", [panel["id"] for panel in self.request("GET", "/api/module-catalog")[1]])
+
+    @unittest.skipIf(WorkspaceWindow is None, "Install the Monitor runtime to check the embedded window")
+    def test_native_kin_tell_edits_previews_and_pauses_sharing(self):
+        if not self.app.arguments():
+            self.skipTest("Run this module separately to initialize WebEngine with a program name")
+        directory = self.root / "var"
+        directory.mkdir(exist_ok=True)
+        (directory / "receiver.json").write_text(json.dumps(dict(secret="a" * 64, kin="fixture")))
+        (directory / "hannah-reports.json").write_text(json.dumps(dict(
+            enabled=True, sources=["phone"], webhook="https://in.kinusercontent.com/fixture")))
+        layout = {"schema": 1, "version": 1, "floating": [], "hidden": [],
+                  "root": {"kind": "panel", "id": "chat", "views": ["tell"], "selected": "tell"},
+                  "views": {"tell": {"type": "kinTell"}}}
+        self.assertEqual(self.request("PUT", "/api/workspaces", {"revision": 0, "layout": layout})[0], 200)
+        window = WorkspaceWindow(self.server.origin, self.server.token, self.app, explorer=self.server.explorer)
+        self.addCleanup(sip.delete, window)
+        window.show()
+        window.load_workspace()
+        page = window.web_view.page()
+
+        def wait_for(source):
+            deadline = monotonic() + 10
+            while not run_javascript(page, source):
+                self.assertLess(monotonic(), deadline, source)
+                QTest.qWait(20)
+
+        def click(label):
+            expr = f"[...document.querySelectorAll('.kin-tell button')].find(b => b.textContent === '{label}')"
+            wait_for(f"!!{expr} && !{expr}.disabled && !{expr}.closest('[inert]')")
+            run_javascript(page, expr + ".click()")
+
+        click("Add observation")
+        run_javascript(page, """document.querySelector('.kin-tell textarea').value = 'Here <img src=x>';
+            document.querySelector('.kin-tell dialog input[type=checkbox]').click()""")
+        click("Save")
+        wait_for("document.querySelector('.kin-observation .kin-text')?.textContent === 'Here <img src=x>'")
+        click("Edit")
+        run_javascript(page, "document.querySelector('.kin-tell textarea').value='Edited <img src=x>'")
+        click("Save")
+        wait_for("document.querySelector('.kin-observation .kin-text')?.textContent === 'Edited <img src=x>'")
+        click("Reports")
+        wait_for("document.querySelectorAll('.kin-slot').length === 6")
+        wait_for("document.querySelector('.kin-slot pre')?.textContent.includes('Edited <img src=x>')")
+        self.assertFalse(run_javascript(page, "!!document.querySelector('.kin-tell img')"))
+        with patch("voice_harness.kindroid_reports.send") as send:
+            click("Sync now")
+            wait_for("document.querySelectorAll('.kin-slot pre').length === 2")
+            send.assert_called_once()
+        click("Sources")
+        run_javascript(page, "document.querySelector('.kin-content input[type=checkbox]').click()")
+        wait_for("!document.querySelector('.kin-content').inert && "
+                 "!document.querySelector('.kin-content input[type=checkbox]').checked")
+        code, persisted = self.request("PUT", "/api/kin-tell", {"action": "read"})
+        self.assertEqual(code, 200)
+        sources = {item["name"]: item["enabled"] for item in persisted["sources"]}
+        self.assertFalse(sources["operator.manual"])
+        self.assertTrue(sources["phone"])
+        click("Delivery")
+        wait_for("document.querySelector('.kin-content').textContent.includes('1 / 6')")
+        click("Observations")
+        click("Delete")
+        run_javascript(page, "document.querySelector('.kin-tell dialog button.primary').click()")
+        wait_for("document.querySelector('.kin-content').textContent.includes('No active observations')")
 
     def test_hannah_tasks_workspace_uses_operator_auth_and_an_independent_list(self):
         endpoint = "/api/hannah-tasks"

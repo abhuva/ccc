@@ -9,6 +9,7 @@ import json
 import time
 
 from .contracts import DeliveryConfirmed, ReplyCompleted, ReplyFailed, ReplyText, VoiceError
+from .kindroid_actions import OPEN, ActionFilter
 
 
 BASE = "https://api.kindroid.ai/v1/"
@@ -267,9 +268,10 @@ def read_history(get, key, kin_id, guard, stop, *, after=None):
         raise VoiceError("Could not load the Kindroid history page.") from None
 
 
-def reply_events(chunks, stop, *, on_first_text=None, on_rejected=lambda _: None):
+def reply_events(chunks, stop, *, on_first_text=None, on_rejected=lambda _: None, allow_actions=True):
     """Translate Kindroid's first valid text into its delivery acknowledgment."""
     confirmed = False
+    actions = ActionFilter()
     try:
         for text in chunks:
             if not confirmed:
@@ -277,8 +279,14 @@ def reply_events(chunks, stop, *, on_first_text=None, on_rejected=lambda _: None
                     on_first_text()
                 confirmed = True
                 yield DeliveryConfirmed()
-            yield ReplyText(text)
+            if prose := actions.feed(text):
+                yield ReplyText(prose)
         if not stop.is_set():
+            tail, intent = actions.finish(allow_actions=allow_actions)
+            if tail:
+                yield ReplyText(tail)
+            if intent is not None:
+                yield intent
             yield ReplyCompleted()
     except PostRejected as exc:
         on_rejected(exc)
@@ -311,7 +319,8 @@ class KindroidClient:
 
         chunks = stream_reply(self.manager, self.key, self.kin, request.text, stop,
                               on_submit=request.on_submit)
-        return reply_events(chunks, stop, on_first_text=request.on_first_text, on_rejected=remember)
+        return reply_events(chunks, stop, on_first_text=request.on_first_text, on_rejected=remember,
+                            allow_actions=OPEN not in request.text)
 
     def history(self, guard, stop, *, after=None):
         import requests
