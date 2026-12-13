@@ -52,3 +52,25 @@
 .hannah-task-copy { flex: 1 1 10rem; min-width: 0; overflow-wrap: anywhere; }
 .hannah-task-copy span { display: block; font-size: .82em; }
 .hannah-task-copy p { margin: .15rem 0 0; white-space: pre-wrap; }
+
+.kin-tell { display: flex; flex-direction: column; min-height: 0; gap: .55rem; overflow: hidden; }
+.kin-tell .task-toolbar { align-items: center; }
+.kin-summary { flex: 1 1 auto; font-size: .9rem; }
+.kin-tell > [role="status"] { margin: 0; overflow-wrap: anywhere; }
+.kin-tell > [role="status"]:empty { display: none; }
+.kin-tabs { display: flex; flex-wrap: wrap; gap: .25rem; border-bottom: 1px solid var(--line); padding-bottom: .45rem; }
+.kin-tabs button { font-size: .85rem; padding: .3rem .5rem; }
+.kin-tabs [aria-pressed="true"], .kin-chip { background: var(--brand-surface); color: var(--ink); }
+.kin-tabs [aria-pressed="true"] { border-color: var(--brand-line); font-weight: 600; }
+.kin-content { min-height: 0; overflow: auto; overflow-wrap: anywhere; scrollbar-gutter: stable; }
+.kin-content > .task-toolbar { margin-bottom: .55rem; }
+.kin-row { display: flex; gap: .4rem; flex-wrap: wrap; align-items: center; justify-content: space-between; }
+.kin-content > .kin-row { padding-block: .6rem; border-bottom: 1px solid var(--line); }
+.kin-observation, .kin-slot { background: var(--surface); padding: .65rem; border: 1px solid var(--line); border-radius: .6rem; margin-bottom: .5rem; }
+.kin-observation .task-toolbar, .kin-observation .kin-row { font-size: .86rem; }
+.kin-chip { padding: .1rem .5rem; border-radius: 2rem; font-size: .8rem; }
+.kin-text { white-space: pre-wrap; overflow-wrap: anywhere; margin: .5rem 0; }
+.kin-slot summary { cursor: pointer; }
+.kin-slot .kin-chip { float: right; }
+.kin-slot h4 { margin: .75rem 0 .25rem; }
+.kin-slot pre { font-size: .88rem; background: var(--page); padding: .65rem; border-radius: .4rem; }

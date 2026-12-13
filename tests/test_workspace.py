@@ -1254,6 +1254,76 @@ views:
         self.assertEqual(self.request("PUT", endpoint, {"action": "process-inbox"}), (200, {"added": 0}))
         self.assertEqual(len(self.request("GET", endpoint)[1]["tasks"]), 1)
 
+    def test_kin_tell_requires_monitor_auth_and_pairing(self):
+        endpoint = "/api/kin-tell"
+        self.assertEqual(self.request("PUT", endpoint, {"action": "read"}, auth=False)[0], 403)
+        self.assertEqual(self.request("PUT", endpoint, {"action": "sync"}, auth=False)[0], 403)
+        self.assertEqual(self.request("PUT", endpoint, {"action": "read"})[0], 409)
+        self.assertIn("kinTell", [panel["id"] for panel in self.request("GET", "/api/module-catalog")[1]])
+
+    @unittest.skipIf(WorkspaceWindow is None, "Install the Monitor runtime to check the embedded window")
+    def test_native_kin_tell_edits_previews_and_pauses_sharing(self):
+        if not self.app.arguments():
+            self.skipTest("Run this module separately to initialize WebEngine with a program name")
+        directory = self.root / "var"
+        directory.mkdir(exist_ok=True)
+        (directory / "receiver.json").write_text(json.dumps(dict(secret="a" * 64, kin="fixture")))
+        (directory / "hannah-reports.json").write_text(json.dumps(dict(
+            enabled=True, sources=["phone"], webhook="https://in.kinusercontent.com/fixture")))
+        layout = {"schema": 1, "version": 1, "floating": [], "hidden": [],
+                  "root": {"kind": "panel", "id": "chat", "views": ["tell"], "selected": "tell"},
+                  "views": {"tell": {"type": "kinTell"}}}
+        self.assertEqual(self.request("PUT", "/api/workspaces", {"revision": 0, "layout": layout})[0], 200)
+        window = WorkspaceWindow(self.server.origin, self.server.token, self.app, explorer=self.server.explorer)
+        self.addCleanup(sip.delete, window)
+        window.show()
+        window.load_workspace()
+        page = window.web_view.page()
+
+        def wait_for(source):
+            deadline = monotonic() + 10
+            while not run_javascript(page, source):
+                self.assertLess(monotonic(), deadline, source)
+                QTest.qWait(20)
+
+        def click(label):
+            expr = f"[...document.querySelectorAll('.kin-tell button')].find(b => b.textContent === '{label}')"
+            wait_for(f"!!{expr} && !{expr}.disabled && !{expr}.closest('[inert]')")
+            run_javascript(page, expr + ".click()")
+
+        click("Add observation")
+        run_javascript(page, """document.querySelector('.kin-tell textarea').value = 'Here <img src=x>';
+            document.querySelector('.kin-tell dialog input[type=checkbox]').click()""")
+        click("Save")
+        wait_for("document.querySelector('.kin-observation .kin-text')?.textContent === 'Here <img src=x>'")
+        click("Edit")
+        run_javascript(page, "document.querySelector('.kin-tell textarea').value='Edited <img src=x>'")
+        click("Save")
+        wait_for("document.querySelector('.kin-observation .kin-text')?.textContent === 'Edited <img src=x>'")
+        click("Reports")
+        wait_for("document.querySelectorAll('.kin-slot').length === 6")
+        wait_for("document.querySelector('.kin-slot pre')?.textContent.includes('Edited <img src=x>')")
+        self.assertFalse(run_javascript(page, "!!document.querySelector('.kin-tell img')"))
+        with patch("voice_harness.kindroid_reports.send") as send:
+            click("Sync now")
+            wait_for("document.querySelectorAll('.kin-slot pre').length === 2")
+            send.assert_called_once()
+        click("Sources")
+        run_javascript(page, "document.querySelector('.kin-content input[type=checkbox]').click()")
+        wait_for("!document.querySelector('.kin-content').inert && "
+                 "!document.querySelector('.kin-content input[type=checkbox]').checked")
+        code, persisted = self.request("PUT", "/api/kin-tell", {"action": "read"})
+        self.assertEqual(code, 200)
+        sources = {item["name"]: item["enabled"] for item in persisted["sources"]}
+        self.assertFalse(sources["operator.manual"])
+        self.assertTrue(sources["phone"])
+        click("Delivery")
+        wait_for("document.querySelector('.kin-content').textContent.includes('1 / 6')")
+        click("Observations")
+        click("Delete")
+        run_javascript(page, "document.querySelector('.kin-tell dialog button.primary').click()")
+        wait_for("document.querySelector('.kin-content').textContent.includes('No active observations')")
+
     def test_hannah_tasks_workspace_uses_operator_auth_and_an_independent_list(self):
         endpoint = "/api/hannah-tasks"
         request = {"action": "add", "title": "Bring a spare cable", "requestId": "a" * 32}

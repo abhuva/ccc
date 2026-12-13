@@ -34,6 +34,7 @@ from .workspace_preferences import WorkspacePreferences
 from .workspace_websites import FRAME_SOURCES, WorkspaceWebsites
 from .hannah_tasks import HannahTasks
 from .hannah_tasks_remote import HannahTasksRemote
+from . import workspace_kin_tell
 from .task_documents import publish_documents
 from .task_prompts import prompt_path
 from .task_store import TaskStore, ident
@@ -78,6 +79,7 @@ ASSETS = {
     "/file_editor.css": ("file_editor.css", "text/css"),
     "/tasks.js": ("tasks.js", "text/javascript"),
     "/hannah_tasks.js": ("hannah_tasks.js", "text/javascript"),
+    "/kin_tell.js": ("kin_tell.js", "text/javascript"),
     "/task_settings.js": ("task_settings.js", "text/javascript"),
     "/tasks.css": ("tasks.css", "text/css"),
     "/supernote.js": ("supernote.js", "text/javascript"),
@@ -384,7 +386,7 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
         codex_request = self.path.startswith("/api/codex/")
         if (not layout_request and not codex_request
                 and self.path not in ("/api/host", "/api/ui-settings", "/api/explorer", "/api/editor", "/api/navigation",
-                                      "/api/tasks", "/api/hannah-tasks", "/api/supernote", "/api/workspace-images", "/api/code-graph", "/api/bases",
+                                      "/api/tasks", "/api/hannah-tasks", "/api/kin-tell", "/api/supernote", "/api/workspace-images", "/api/code-graph", "/api/bases",
                                       "/api/web-viewer", "/api/music-player", "/api/ocr")
                 and self.path not in COMMANDS
                 and voice not in VOICE_COMMANDS and operator not in OPERATOR_COMMANDS):
@@ -441,6 +443,9 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
                 return self.json(200, graph.index.query(data))
             if self.path == "/api/tasks":
                 return self.task_command(data)
+            if self.path == "/api/kin-tell":
+                result = workspace_kin_tell.request(self.server.root / "var", data)
+                return self.json(409 if "error" in result else 200, result)
             if self.path == "/api/hannah-tasks":
                 tasks = HannahTasksRemote.configured(self.server.root / "var" / "hannah-tasks-remote.json",
                                                      self.server.hannah_tasks)
