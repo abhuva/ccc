@@ -656,11 +656,14 @@ Opening a local Codex panel makes Monitor check the service and run
 `.\scripts\start-codex.ps1` if needed. The service stays running after
 Monitor closes and can run while the voice harness is stopped. If startup fails, use **Refresh hosts
 and models** to retry. Monitor writes launcher output to
-`var/codex-startup.log`. After updating, restart a local Codex service from an
-earlier release so it can authenticate to Monitor.
-The launcher looks for the native CLI on PATH and in
-the current account's standard npm and Scoop Node.js installations, including
-cached npx installations of Codex. The script accepts `-Python` and `-Codex`
+`var/codex-startup.log`. Restart an older service after a Monitor update if it
+cannot authenticate. The service selects its CLI executable at startup.
+After updating the CLI, let active turns finish, restart the Codex service on
+that machine, and reopen any existing Codex panels to load the new model list.
+In a new panel, **Refresh hosts and models** reloads the list.
+The launcher looks for the native CLI on PATH and in the current account's
+npm and Scoop Node.js installations, then checks cached npx installations.
+The script accepts `-Python` and `-Codex`
 for explicit executable paths. Use the same Windows account and Codex profile
 for CLI sign-in and the service. Monitor displays sign-in status.
 

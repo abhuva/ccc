@@ -28,8 +28,15 @@ def npm_codex(modules):
     if not machine:
         return None
     package, target = machine
-    for name in (f"codex-win32-{package}", "codex"):
-        vendor = modules / "@openai" / name / "vendor" / f"{target}-pc-windows-msvc"
+    scope = modules / "@openai"
+    cli = scope / "codex"
+    platform_package = f"codex-win32-{package}"
+    for installed in (
+        cli / "node_modules" / "@openai" / platform_package,
+        scope / platform_package,
+        cli,
+    ):
+        vendor = installed / "vendor" / f"{target}-pc-windows-msvc"
         for folder in ("bin", "codex"):
             path = vendor / folder / "codex.exe"
             if path.is_file():
@@ -43,8 +50,10 @@ def windows_npm_locations():
     local = Path(os.environ.get("LOCALAPPDATA") or home / "AppData" / "Local")
     scoop = Path(os.environ.get("SCOOP") or home / "scoop")
     yield appdata / "npm" / "node_modules"
-    caches = [local / "npm-cache", scoop / "persist" / "nodejs" / "cache",
-              scoop / "persist" / "nodejs-lts" / "cache"]
+    scoop_node = [scoop / "persist" / name for name in ("nodejs", "nodejs-lts")]
+    for directory in scoop_node:
+        yield directory / "bin" / "node_modules"
+    caches = [local / "npm-cache", *(directory / "cache" for directory in scoop_node)]
     if configured := os.environ.get("NPM_CONFIG_CACHE"):
         if Path(configured).is_absolute():
             caches.append(Path(configured))

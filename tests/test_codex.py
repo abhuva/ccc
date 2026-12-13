@@ -158,6 +158,33 @@ class CodexExecutableTests(unittest.TestCase):
             self.assertEqual(codex_executable(), installed.resolve())
             self.assertEqual(codex_executable(cached), cached.resolve())
 
+    @unittest.skipUnless(sys.platform == "win32", "Windows npm layout")
+    def test_prefers_scoop_nested_platform_package_over_flat_install_and_npx_cache(self):
+        root = Path(self.enterContext(TemporaryDirectory()))
+        node = root / "Scoop/persist/nodejs"
+        modules = node / "bin/node_modules"
+        relative_exe = Path("@openai/codex-win32-x64/vendor/x86_64-pc-windows-msvc/bin/codex.exe")
+        cached_modules = node / "cache/_npx/fixture/node_modules"
+        metadata = cached_modules / "@openai/codex/package.json"
+        metadata.parent.mkdir(parents=True)
+        metadata.write_text("{}", encoding="ascii")
+        nested = modules / "@openai/codex/node_modules" / relative_exe
+        for path in (nested, modules / relative_exe, cached_modules / relative_exe):
+            path.parent.mkdir(parents=True)
+            path.touch()
+
+        shim = node / "bin/codex.cmd"
+        shim.touch()
+        environment = {"SCOOP": str(root / "Scoop"), "APPDATA": str(root / "Roaming"),
+                       "LOCALAPPDATA": str(root / "Local"), "NPM_CONFIG_CACHE": ""}
+        with (patch.dict(os.environ, environment),
+              patch("voice_harness.codex_rpc.platform.machine", return_value="AMD64"),
+              patch("voice_harness.codex_rpc.shutil.which") as which):
+            which.return_value = None
+            self.assertEqual(codex_executable(), nested.resolve())
+            which.side_effect = {"codex.exe": None, "codex": None, "codex.cmd": str(shim)}.__getitem__
+            self.assertEqual(codex_executable(), nested.resolve())
+
 
 class CodexTests(unittest.TestCase):
     @classmethod
