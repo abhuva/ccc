@@ -1,6 +1,7 @@
 import { button, field, status } from "./operator_forms.js";
 import { choiceList, element, setText } from "./view.js";
 import { graphCanvas } from "./code_graph_canvas.js";
+import { networkGraph } from "./code_graph_network.js";
 
 const endpoint = "/api/code-graph";
 const busy = build => ["running", "cancelling", "finalizing"].includes(build?.status);
@@ -29,7 +30,14 @@ export function codeGraphPanel(request) {
       buildStatus.setAttribute("aria-label", "Code index status");
       panel.prepend(controls);
       const tools = element("div", "code-graph-controls");
+      const layouts = element("div", "code-graph-layout segmented");
+      layouts.setAttribute("role", "group");
+      layouts.setAttribute("aria-label", "Graph layout");
+      const dependencies = button(layouts, "Dependencies", () => changeLayout(false));
+      const force = button(layouts, "Force-directed", () => changeLayout(true));
+      tools.append(layouts);
       const overview = button(tools, "Modules", () => perform(() => loadView()));
+      overview.title = "Return to all module imports";
       const fit = button(tools, "Fit", () => painter.fit());
       const smaller = button(tools, "−", () => painter.zoom(1 / 1.25));
       smaller.setAttribute("aria-label", "Zoom out of code graph");
@@ -37,6 +45,16 @@ export function codeGraphPanel(request) {
       larger.setAttribute("aria-label", "Zoom into code graph");
       const expand = button(tools, "Another hop", () => perform(() => loadView(focus, depth + 1)));
       expand.disabled = true;
+      const reset = button(tools, "Reset positions", () => {
+        network = networkGraph(graph, positions);
+        painter.setGraph(network);
+      });
+      const legend = element("div", "code-graph-legend muted");
+      const explanation = element("span");
+      explanation.role = "status";
+      const key = element("span", "code-graph-key");
+      key.append(element("span", "code-graph-src", "Source"), element("span", "code-graph-test", "Tests"));
+      legend.append(key, explanation);
       const filter = element("form", "code-graph-controls");
       const search = field(filter, "Find files or symbols", "search", { maxLength: 200 });
       const find = button(filter, "Find", () => {});
@@ -51,7 +69,6 @@ export function codeGraphPanel(request) {
 
       const body = element("div", "code-graph-body");
       const canvas = element("canvas", "code-graph-canvas");
-      canvas.setAttribute("aria-label", "Dependency graph. Use Find and the details list for keyboard navigation.");
       const side = element("section", "code-graph-detail");
       side.setAttribute("aria-label", "Graph details");
       const title = element("h3", "", "Modules");
@@ -79,13 +96,76 @@ export function codeGraphPanel(request) {
       body.append(canvas, side);
       const feedback = status(panel);
       feedback.setAttribute("aria-label", "Code graph feedback");
-      panel.append(tools, filter, compareControls, body);
+      const queries = element("div", "code-graph-controls");
+      queries.append(filter, compareControls);
+      panel.append(queries, tools, legend, body);
       root.append(panel);
 
       let commit, focus, depth = 1, poll, viewRequest = 0, detailRequest = 0, sourceRequest = 0;
       let currentPage, statusRequest = 0, submitted = false;
+      let graph, network, positions, worker, forceMode = false;
       const painter = graphCanvas(canvas, target => perform(() => select(target)), signal);
       const sendQuery = data => send({ ...data, commit });
+
+      function stopLayout() {
+        worker?.terminate();
+        worker = undefined;
+      }
+
+      function changeLayout(useForce) {
+        if (forceMode === useForce) return;
+        forceMode = useForce;
+        renderLayout();
+      }
+
+      function renderLayout() {
+        stopLayout();
+        dependencies.setAttribute("aria-pressed", String(!forceMode));
+        force.setAttribute("aria-pressed", String(forceMode));
+        reset.hidden = key.hidden = !forceMode;
+        const direction = focus ? "Arrows point to imported modules or called functions." :
+          "A → B means A imports B.";
+        const description = forceMode ?
+          "Larger nodes have more connections. Drag nodes to move them or the background to pan." :
+          "Dependency depth increases from left to right. Nodes in a cycle share a column.";
+        setText(explanation, `${direction} ${description}`);
+        canvas.setAttribute("aria-label", `${forceMode ? "Force-directed" : "Dependency"} graph. ` +
+          `${direction} ${description} Use Find and the details list for keyboard navigation.`);
+        const pending = forceMode && Boolean(graph?.nodes.length) && !network;
+        painter.setGraph(forceMode ? network : graph);
+        reset.disabled = !network;
+        canvas.setAttribute("aria-busy", String(pending));
+        if (!pending) return;
+        setText(explanation, `Arranging ${graph.nodes.length} nodes and ${graph.edges.length} connections…`);
+        function failed() {
+          changeLayout(false);
+          setText(feedback, "Could not arrange the force-directed graph. Showing dependencies.");
+        }
+        try {
+          const task = new Worker(new URL("./code_graph_force.js", import.meta.url));
+          worker = task;
+          task.onmessage = event => {
+            if (worker !== task) return;
+            positions = event.data;
+            network = networkGraph(graph, positions);
+            renderLayout();
+          };
+          task.onerror = () => { if (worker === task) failed(); };
+          task.postMessage({
+            ids: graph.nodes.map(node => node.id),
+            links: graph.edges.map(edge => [edge.from, edge.to]),
+          });
+        } catch {
+          failed();
+        }
+      }
+
+      function replaceGraph(value) {
+        graph = value;
+        network = positions = undefined;
+        painter.select(null);
+        renderLayout();
+      }
 
       function perform(action) {
         return Promise.resolve().then(action).catch(error => {
@@ -94,7 +174,7 @@ export function codeGraphPanel(request) {
       }
 
       function controlsAvailable(enabled) {
-        for (const control of [overview, fit, smaller, larger, search, find, findings, candidates])
+        for (const control of [dependencies, force, overview, fit, smaller, larger, search, find, findings, candidates])
           control.disabled = !enabled;
         compare.disabled = !enabled || !base.value;
       }
@@ -118,7 +198,7 @@ export function codeGraphPanel(request) {
         focus = node;
         depth = hops;
         expand.disabled = !focus || depth >= 3 || Boolean(graph.truncated);
-        painter.setGraph(graph);
+        replaceGraph(graph);
         if (graph.truncated) setText(feedback, "This view reached the 90-node limit. Pick a narrower starting point.");
         if (!graph.nodes.length) setText(feedback, "No supported Python files in this commit.");
         return true;
@@ -130,7 +210,7 @@ export function codeGraphPanel(request) {
         expand.disabled = true;
         viewRequest++;
         clearDetails();
-        painter.setGraph(null);
+        replaceGraph(null);
         controlsAvailable(Boolean(value));
         if (value) {
           await loadView();
@@ -291,10 +371,12 @@ export function codeGraphPanel(request) {
       });
       hideSource.setAttribute("aria-label", "Close committed source");
       openFile = () => perform(showPendingFile);
+      renderLayout();
       controlsAvailable(false);
       void perform(refresh);
       return () => {
         openFile = undefined;
+        stopLayout();
         lifetime.abort();
         clearTimeout(poll);
       };
