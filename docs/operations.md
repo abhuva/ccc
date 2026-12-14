@@ -1435,14 +1435,26 @@ request and uses the same GPU reservation as other managed completion offers.
 ### Qwen4 Unbound on Office PC
 
 Save **Office PC** as the text completion route and choose
-`qwen4-35b-unbound-q4` in **Chat → Local Model**. The text-only trial uses
-the two Q4_K_M shards from revision `496b767`, llama.cpp b13024 CUDA,
-and a 4,096-token context. The Office worker starts the runner on loopback
-for each request. The profile keeps the first 30 layers' experts in system
-RAM and reserves 16,640 MiB of RAM and 8,704 MiB of VRAM before the voice
-reserve. An Office PC smoke test generated English and German replies, and a
-separate loopback worker test verified discovery and routed generation.
-[Pinned GGUF files](https://huggingface.co/nokeepai/Qwen4-35B-A3B-Unbound-GGUF/tree/496b767611be779da7d9cf8b3e79a7e8ef3698fa)
+`qwen4-35b-unbound-q4` in **Chat → Local Model**. The text-only profile uses
+Unbound v1.4 Q4_K_M (revision `5602bf0`), llama.cpp b13024 CUDA and a
+4,096-token context. The Office worker starts the runner on loopback for
+each request. The first 27 layers' experts stay in system RAM. The profile
+reserves 15,616 MiB of RAM and 10,240 MiB of VRAM before the voice reserve.
+
+To upgrade from `496b767` on Office PC, follow these steps.
+
+1. Download part `00001` and reuse part `00002`. Keep both parts in the same
+   folder and verify both SHA-256 checksums against the
+   [v1.4 manifest](https://huggingface.co/nokeepai/Qwen4-35B-A3B-Unbound-GGUF/blob/5602bf05badf05ff423cefbda65ce652deeab713/MANIFEST.tsv).
+2. In `var/model-inventory.json`, edit the `qwen4-35b-unbound-q4` entry.
+   Point `file` at part `00001`, set `cpu_moe_layers` to `27`, `ram_mib` to
+   `15616` and `vram_mib` to `10240`.
+3. Restart the execution worker to load the updated profile.
+
+Office PC generated English and German replies with this split. A separate
+loopback worker test verified discovery and streamed a reply from the
+installed v1.4 model.
+[Pinned GGUF files](https://huggingface.co/nokeepai/Qwen4-35B-A3B-Unbound-GGUF/tree/5602bf05badf05ff423cefbda65ce652deeab713/Q4_K_M)
 · [llama.cpp b13024](https://github.com/ggml-org/llama.cpp/releases/tag/b13024)
 
 ### Headless completion
