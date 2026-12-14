@@ -14,7 +14,7 @@ from unittest.mock import Mock, patch
 
 from browser_fixture import browser as page_controls, capture_errors, run_javascript
 from PyQt6 import sip
-from PyQt6.QtCore import QPoint, QPointF, Qt, QUrl, QUrlQuery
+from PyQt6.QtCore import QLineF, QPoint, QPointF, Qt, QUrl, QUrlQuery
 from PyQt6.QtGui import QImage, QWheelEvent
 from PyQt6.QtTest import QTest
 from PyQt6.QtWidgets import QApplication, QMessageBox
@@ -840,11 +840,77 @@ class WorkspaceTests(unittest.TestCase):
             const pixels = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
             return pixels.some((value, index) => index % 4 === 3 && value > 0);
         })()""")
+        javascript("""window.graphButton = text => [...document.querySelectorAll('.code-graph button')]
+                          .find(button => button.textContent === text);
+                      window.graphCanvas = document.querySelector('.code-graph canvas');""")
+        self.assertEqual(javascript("graphButton('Dependencies').getAttribute('aria-pressed')"), "true")
+        legend = javascript("document.querySelector('.code-graph-legend').textContent")
+        self.assertIn("A imports B", legend)
+        self.assertIn("Dependency depth increases from left to right", legend)
+        # Identify rendered circles by their hover labels, including when a selection
+        # ring adds a second arc for the same module.
+        javascript("""{
+            const ctx = graphCanvas.getContext('2d');
+            const arc = ctx.arc.bind(ctx);
+            window.graphArcs = [];
+            ctx.arc = (x, y, ...args) => {
+                const p = ctx.getTransform().transformPoint({x, y});
+                const rect = graphCanvas.getBoundingClientRect();
+                graphArcs.push([rect.x + p.x * rect.width / graphCanvas.width,
+                                rect.y + p.y * rect.height / graphCanvas.height]);
+                return arc(x, y, ...args);
+            };
+            window.graphCenters = () => {
+                const centers = {};
+                for (const [clientX, clientY] of graphArcs) {
+                    graphCanvas.dispatchEvent(new PointerEvent('pointermove', {clientX, clientY}));
+                    if (graphCanvas.title) centers[graphCanvas.title] = [clientX, clientY];
+                }
+                graphCanvas.dispatchEvent(new PointerEvent('pointerleave'));
+                return centers;
+            };
+            graphButton('Force-directed').click();
+            graphButton('Dependencies').click();
+            graphButton('Force-directed').click();
+        }""")
+
+        def centers_after(control=None):
+            if control:
+                javascript(f"graphArcs.length = 0; graphButton({json.dumps(control)}).click()")
+            wait_for("graphArcs.length >= 2 && graphCanvas.getAttribute('aria-busy') === 'false'")
+            centers = javascript("graphCenters()")
+            return [QPointF(*centers[name]) for name in ("voice_harness.call", "voice_harness.helper")]
+
+        caller_point, helper_point = centers_after()
+        self.assertEqual(javascript("graphButton('Force-directed').getAttribute('aria-pressed')"), "true")
+        initial = QLineF(caller_point, helper_point).length()
+        self.assertGreater(QLineF(*centers_after("+")).length(), initial)
+        self.assertAlmostEqual(QLineF(*centers_after("Fit")).length(), initial, delta=1)
+        browser = window.web_view.focusProxy()
+        mouse = Qt.MouseButton.LeftButton
+        start, other = caller_point.toPoint(), helper_point.toPoint()
+        end = start + QPoint(40, 0)
+        QTest.mousePress(browser, mouse, pos=start)
+        QTest.mouseMove(browser, end, 30)
+        wait_for(f"graphArcs.some(([x, y]) => Math.hypot(x - {end.x()}, y - {end.y()}) < 3)")
+        QTest.mouseRelease(browser, mouse, pos=end)
+        # The edge must follow the moved node and still open the committed import site.
+        QTest.mouseClick(browser, mouse, pos=(end + other) / 2)
+        wait_for("document.querySelector('.code-graph-source mark')?.textContent.includes('from .helper import reply')")
+        javascript("graphButton('Dependencies').click()")
+        self.assertFalse(javascript("document.querySelector('.code-graph-source').hidden"))
+        # Switching layouts recenters the canvas. Check displacement relative to the helper.
+        moved, anchor = centers_after("Force-directed")
+        self.assertAlmostEqual(moved.x() - anchor.x(), caller_point.x() - helper_point.x() + 40, delta=2)
+        restored, _ = centers_after("Reset positions")
+        self.assertAlmostEqual(restored.x(), caller_point.x(), delta=1)
         javascript("""document.querySelector('.code-graph input[type=search]').value = 'voice_harness.call';
                       document.querySelectorAll('.code-graph button[type=submit]')[1].click()""")
         wait_for("document.querySelector('.code-graph-items button')?.textContent === 'voice_harness.call'")
         javascript("document.querySelector('.code-graph-items button').click()")
         wait_for("Boolean(document.querySelector('.code-graph-items button[title=\"Show source locations\"]'))")
+        wait_for("graphCanvas.getAttribute('aria-label').includes('called functions') && "
+                 "!graphButton('Reset positions').disabled")
         javascript("document.querySelector('.code-graph-items button[title=\"Show source locations\"]').click()")
         wait_for("document.querySelector('.code-graph-items button')?.textContent.endsWith('call.py:1')")
         javascript("document.querySelector('.code-graph-items button').click()")

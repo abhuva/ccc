@@ -506,10 +506,28 @@ panel or Monitor leaves the build running in the workspace service. Reopen
 the panel to check progress. If the service itself stops, check the last
 saved stage before starting another build.
 
-The **Modules** view draws the committed import graph on one canvas. Drag to
-pan, scroll or use the zoom buttons, and choose **Fit** to see the full view.
-Select an edge to list its source locations. **Find** gives keyboard access
-to modules and symbols. Use **Another hop** to expand a focused graph.
+**Modules** shows all indexed modules and their imports. Choose a layout
+above the canvas. Switching layouts keeps the same relationships, selection
+and source excerpt.
+
+- **Dependencies** opens by default. Read the columns from left to right.
+  An arrow from A to B means A imports B. Each column represents the longest
+  chain of imports leading to a module, counting a cycle as one group. An
+  arrow can skip columns when there is also a longer path. Modules in a
+  cycle share a column.
+- **Force-directed** draws connected nodes toward one another. Larger circles
+  have more connections in the current graph. Blue indicates source files
+  and amber indicates tests. Hover over a node to see its name and links.
+  Drag a node to move it. Switching layouts keeps your arrangement.
+  **Fit** centers the current arrangement. **Reset positions** restores
+  the initial one. Loading a different graph or closing the panel clears
+  manual positions.
+
+Drag the background to pan, scroll or use the zoom buttons, and choose
+**Fit** to see the full view. Select an arrow to list its source locations.
+**Find** gives keyboard access to modules and symbols. A focused graph can
+also show calls, with arrows from caller to callee. Dashed lines indicate
+inferred calls. Use **Another hop** to expand a focused graph.
 The source excerpt shows the indexed commit and highlights the relevant line.
 For a Python file in the Monitor checkout, select it in **File Explorer**
 and choose **Show in code graph** to focus it in the selected snapshot.
@@ -541,7 +559,11 @@ staged changes, working-copy changes, and untracked files.
 [Code Graph decision](adr/061-committed-code-graph.md)
 
 Run `.\scripts\test.ps1 -Pattern test_code_graph.py` for the offline index
-fixtures. The embedded panel journey is part of `test_workspace.py`.
+fixtures. The embedded panel journey in `test_workspace.py` checks both
+layouts, dragging a node and opening the committed source from its moved
+arrow. For installed Monitor acceptance, open a known commit, trace an
+import across columns, switch to **Force-directed**, drag a module, then
+check the same import site in both layouts and reset the positions.
 
 ### Edit Markdown and text
 

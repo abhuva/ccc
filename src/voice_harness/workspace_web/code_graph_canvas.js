@@ -1,4 +1,5 @@
-/** Draw a saved graph layout on one canvas, with shared hit testing for its routes. */
+/** Draw either layout on one canvas, with shared hit testing for its routes. */
+import { drawNetwork, updateNetwork } from "./code_graph_network.js";
 
 const nodeWidth = 174;
 const nodeHeight = 34;
@@ -12,7 +13,7 @@ function distanceToSegment(x, y, [ax, ay], [bx, by]) {
 
 export function graphCanvas(canvas, onSelect, signal) {
   const context = canvas.getContext("2d", { willReadFrequently: true });
-  let graph, selected, drag, frame, needsFit;
+  let graph, selected, drag, hover, frame, needsFit;
   let x = 0, y = 0, scale = 1;
 
   function invalidate() {
@@ -31,17 +32,23 @@ export function graphCanvas(canvas, onSelect, signal) {
     context.clearRect(0, 0, width, height);
     if (!graph) return;
     const style = getComputedStyle(canvas);
-    const color = key => style.getPropertyValue(key).trim();
+    const palette = {};
+    const color = key => palette[key] ??= style.getPropertyValue(key).trim();
     const ink = color("--ink");
     const accent = color("--mint");
     const edgeColor = color("--muted");
     context.translate(x, y);
     context.scale(scale, scale);
-    for (const edge of graph.edges) {
-      const active = selected?.edge === edge.id || [edge.from, edge.to].includes(selected?.node);
+    const highlighted = hover?.id ?? selected?.node;
+    const isActive = edge => (!hover && selected?.edge === edge.id) ||
+      edge.from === highlighted || edge.to === highlighted;
+    const edges = graph.network && (hover || selected)
+      ? [...graph.edges].sort((a, b) => Number(isActive(a)) - Number(isActive(b))) : graph.edges;
+    for (const edge of edges) {
+      const active = isActive(edge);
       context.strokeStyle = active ? accent : edgeColor;
       context.fillStyle = context.strokeStyle;
-      context.globalAlpha = active ? 1 : .45;
+      context.globalAlpha = active ? 1 : graph.network ? (hover || selected ? .10 : .32) : .45;
       context.lineWidth = (active ? 2 : 1) / scale;
       context.setLineDash(edge.confidence === "inferred" ? [5, 4] : []);
       context.beginPath();
@@ -50,20 +57,27 @@ export function graphCanvas(canvas, onSelect, signal) {
       const [endX, endY] = edge.points.at(-1);
       const [lastX, lastY] = edge.points.at(-2);
       const angle = Math.atan2(endY - lastY, endX - lastX);
+      const arrow = graph.network ? Math.max(7, (active ? 7 : 4) / scale) : 7;
       context.beginPath();
       context.moveTo(endX, endY);
       for (const side of [-.54, .54])
-        context.lineTo(endX - 7 * Math.cos(angle + side), endY - 7 * Math.sin(angle + side));
+        context.lineTo(endX - arrow * Math.cos(angle + side), endY - arrow * Math.sin(angle + side));
       context.fill();
     }
     context.setLineDash([]);
     context.globalAlpha = 1;
+    if (graph.network) {
+      drawNetwork(context, graph, color, scale, {
+        left: -x / scale, top: -y / scale, right: (width - x) / scale, bottom: (height - y) / scale,
+      }, selected, hover);
+      return;
+    }
     context.font = "12px system-ui";
     context.textBaseline = "middle";
     for (const node of graph.nodes) {
       if (node.x + nodeWidth < -x / scale || node.x > (width - x) / scale ||
           node.y + nodeHeight < -y / scale || node.y > (height - y) / scale) continue;
-      const active = selected?.node === node.id || graph.focus === node.id;
+      const active = selected?.node === node.id || graph.focus === node.id || hover === node;
       context.fillStyle = color(active ? "--mint-fill" : "--raised");
       context.strokeStyle = color(active ? "--mint" : "--line");
       context.lineWidth = (active ? 2 : 1) / scale;
@@ -79,11 +93,12 @@ export function graphCanvas(canvas, onSelect, signal) {
 
   function fit() {
     if (!graph) return;
+    setHover();
     needsFit = !canvas.clientWidth || !canvas.clientHeight;
     if (needsFit) return;
     scale = fittedScale();
-    x = (canvas.clientWidth - graph.width * scale) / 2;
-    y = (canvas.clientHeight - graph.height * scale) / 2;
+    x = (canvas.clientWidth - graph.width * scale) / 2 - (graph.left ?? 0) * scale;
+    y = (canvas.clientHeight - graph.height * scale) / 2 - (graph.top ?? 0) * scale;
     invalidate();
   }
 
@@ -94,6 +109,7 @@ export function graphCanvas(canvas, onSelect, signal) {
 
   function zoom(factor, px = canvas.clientWidth / 2, py = canvas.clientHeight / 2) {
     if (!graph) return;
+    setHover();
     const next = Math.max(Math.min(.035, fittedScale()), Math.min(3, scale * factor));
     x = px - (px - x) * next / scale;
     y = py - (py - y) * next / scale;
@@ -107,11 +123,19 @@ export function graphCanvas(canvas, onSelect, signal) {
       (event.clientY - rect.top) * canvas.clientHeight / rect.height];
   }
 
+  function nodeAt(px, py) {
+    const gx = (px - x) / scale;
+    const gy = (py - y) / scale;
+    if (graph.network) return graph.nodes.findLast(item =>
+      Math.hypot(gx - item.x, gy - item.y) <= Math.max(item.radius, 4 / scale));
+    return graph.nodes.find(item => gx >= item.x && gx <= item.x + nodeWidth &&
+      gy >= item.y && gy <= item.y + nodeHeight);
+  }
+
   function hit(px, py) {
     const gx = (px - x) / scale;
     const gy = (py - y) / scale;
-    const node = graph.nodes.find(item => gx >= item.x && gx <= item.x + nodeWidth &&
-      gy >= item.y && gy <= item.y + nodeHeight);
+    const node = nodeAt(px, py);
     if (node) return { node: node.id };
     let best, distance = 6 / scale;
     for (const edge of graph.edges) {
@@ -127,30 +151,51 @@ export function graphCanvas(canvas, onSelect, signal) {
   }
 
   canvas.addEventListener("pointerdown", event => {
-    if (!graph || event.button !== 0) return;
+    if (!graph || drag || event.button !== 0) return;
     event.stopPropagation();
     canvas.setPointerCapture(event.pointerId);
     drag = { pointer: event.pointerId, start: point(event), x, y };
+    const node = graph.network && nodeAt(...drag.start);
+    if (node) Object.assign(drag, { node, x: node.x, y: node.y });
   }, { signal });
   canvas.addEventListener("pointermove", event => {
-    if (!drag || !canvas.hasPointerCapture(event.pointerId)) return;
+    if (!graph) return;
     const [px, py] = point(event);
-    x = drag.x + px - drag.start[0];
-    y = drag.y + py - drag.start[1];
+    if (!drag) {
+      setHover(nodeAt(px, py));
+      return;
+    }
+    if (event.pointerId !== drag.pointer) return;
+    const dx = px - drag.start[0], dy = py - drag.start[1];
+    if (!drag.moved && Math.hypot(dx, dy) < 4) return;
+    drag.moved = true;
+    if (drag.node) {
+      drag.node.x = drag.x + dx / scale;
+      drag.node.y = drag.y + dy / scale;
+      updateNetwork(graph, drag.node);
+    } else {
+      x = drag.x + dx;
+      y = drag.y + dy;
+    }
     invalidate();
   }, { signal });
   canvas.addEventListener("pointerup", event => {
-    if (!drag) return;
+    if (drag?.pointer !== event.pointerId) return;
     const [px, py] = point(event);
-    if (Math.hypot(px - drag.start[0], py - drag.start[1]) < 4) {
-      x = drag.x;
-      y = drag.y;
+    if (!drag.moved && Math.hypot(px - drag.start[0], py - drag.start[1]) < 4) {
       const target = hit(px, py);
       if (target) onSelect(target);
       invalidate();
     }
     drag = undefined;
   }, { signal });
+  function setHover(node) {
+    if (hover === node) return;
+    hover = node;
+    canvas.title = node?.label ?? "";
+    invalidate();
+  }
+  canvas.addEventListener("pointerleave", () => setHover(), { signal });
   canvas.addEventListener("lostpointercapture", () => { drag = undefined; }, { signal });
   canvas.addEventListener("wheel", event => {
     if (!graph) return;
@@ -180,7 +225,7 @@ export function graphCanvas(canvas, onSelect, signal) {
         if (canvas.hasPointerCapture(pointer)) canvas.releasePointerCapture(pointer);
       }
       graph = value;
-      selected = null;
+      setHover();
       needsFit = false;
       invalidate();
       if (value) fit();

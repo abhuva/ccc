@@ -19,6 +19,31 @@
 .code-graph-controls select { max-width: 15rem; }
 .code-graph .notice { padding: .12rem 0; }
 .code-graph .notice:empty { display: none; }
+.code-graph-layout.segmented { margin: 0; gap: 0; }
+.code-graph-layout.segmented button { font: inherit; padding: .38rem .62rem; }
+.code-graph-layout button:first-child { border-radius: 6px 0 0 6px; }
+.code-graph-layout button:last-child { border-radius: 0 6px 6px 0; }
+.code-graph-layout.segmented button[aria-pressed="true"] {
+  border-color: var(--mint);
+  background: var(--brand-surface);
+  color: var(--mint);
+}
+.code-graph-legend, .code-graph-key {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .15rem .8rem;
+}
+.code-graph-key span::before {
+  content: "";
+  display: inline-block;
+  width: .65em;
+  height: .65em;
+  margin-right: .35em;
+  border-radius: 50%;
+  background: var(--blue);
+}
+.code-graph-key .code-graph-test::before { background: var(--amber); }
 
 .code-graph-body {
   display: grid;

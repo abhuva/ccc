@@ -61,6 +61,8 @@ ASSETS = {
     "/file_explorer.css": ("file_explorer.css", "text/css"),
     "/code_graph.js": ("code_graph.js", "text/javascript"),
     "/code_graph_canvas.js": ("code_graph_canvas.js", "text/javascript"),
+    "/code_graph_force.js": ("code_graph_force.js", "text/javascript"),
+    "/code_graph_network.js": ("code_graph_network.js", "text/javascript"),
     "/code_graph.css": ("code_graph.css", "text/css"),
     "/bases.js": ("bases.js", "text/javascript"),
     "/bases_controls.js": ("bases_controls.js", "text/javascript"),
