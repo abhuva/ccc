@@ -1,4 +1,4 @@
-// Render Markdown as DOM nodes with text-only content.
+// Render Markdown as DOM nodes. Only the file editor supplies an image loader.
 const rendered = new WeakMap();
 const word = /[\p{L}\p{N}]/u;
 
@@ -19,13 +19,13 @@ function readWikiLink(text, index) {
   return destination && { destination, label: alias || destination, literal: !alias, wiki: true, end: wikiLink.lastIndex };
 }
 
-function readLink(text, index) {
+function readLink(text, index, image = false) {
   if (text[index] === "<") {
     autolink.lastIndex = index;
     const match = autolink.exec(text);
     return match && { label: match[1], destination: match[1], end: autolink.lastIndex, literal: true };
   }
-  if (text[index - 1] === "!") return null;
+  if (!image && text[index - 1] === "!") return null;
   linkLabel.lastIndex = index;
   const label = linkLabel.exec(text);
   if (!label) return null;
@@ -75,7 +75,7 @@ export function headingSlug(text) {
   return text.toLowerCase().trim().replace(/[^\p{L}\p{N}\p{M}_\s-]/gu, "").replace(/\s+/g, "-");
 }
 
-function inline(target, text, links = false) {
+function inline(target, text, { links, images } = {}) {
   const codexLinks = links === "codex";
   const nextCode = new Map();
   const previousCode = new Map();
@@ -85,7 +85,7 @@ function inline(target, text, links = false) {
     previousCode.set(length, run.index);
   }
   const stack = [{ content: target }];
-  const tokens = /\\([\\\x60*_#>+.!~\[\]()<\-])|\x60+|\*+|_+|\[|<|(?<![\p{L}\p{N}_:/])https?:\/\//giu;
+  const tokens = /\\([\\\x60*_#>+.!~\[\]()<\-])|\x60+|\*+|_+|!(?=\[)|\[|<|(?<![\p{L}\p{N}_:/])https?:\/\//giu;
   const append = (...nodes) => stack.at(-1).content.append(...nodes);
   let end = 0;
   for (let match; (match = tokens.exec(text));) {
@@ -94,6 +94,14 @@ function inline(target, text, links = false) {
     end = tokens.lastIndex;
     if (match[1]) {
       append(!links && match[1] === "<" ? token : match[1]);
+      continue;
+    }
+    if (token === "!") {
+      const image = images && readLink(text, end, true);
+      if (image) {
+        append(images(image));
+        end = tokens.lastIndex = image.end;
+      } else append(token);
       continue;
     }
     const plainUrl = codexLinks && /^https?:\/\//i.test(token);
@@ -220,7 +228,7 @@ function tableHeader(lines, index, links) {
   return titles?.length === rules.length ? { titles, rules } : null;
 }
 
-function readTable(lines, index, { titles, rules }, links) {
+function readTable(lines, index, { titles, rules }, options) {
   const wrapper = document.createElement("div");
   wrapper.className = "markdown-table";
   const table = document.createElement("table");
@@ -233,7 +241,7 @@ function readTable(lines, index, { titles, rules }, links) {
       const cell = document.createElement(tag);
       cell.dataset.align = alignment[column];
       if (tag === "th") cell.scope = "col";
-      inline(cell, text, links);
+      inline(cell, text, options);
       target.append(cell);
     }
     if (cells.length < alignment.length) target.insertCell().colSpan = alignment.length - cells.length;
@@ -241,7 +249,7 @@ function readTable(lines, index, { titles, rules }, links) {
   row(header, "th", titles);
   let next = index + 2;
   while (next < lines.length && block(lines[next]).tag === "p") {
-    const cells = tableCells(lines[next], links);
+    const cells = tableCells(lines[next], options.links);
     if (!cells?.length) break;
     row(body.insertRow(), "td", cells);
     next++;
@@ -266,21 +274,22 @@ export function splitFrontmatter(text) {
   };
 }
 
-function inlineBlock(node, text, links, blocks) {
-  const marker = blocks && /(?:^|\s)\^([A-Za-z0-9-]+)\s*$/.exec(text);
+function inlineBlock(node, text, options) {
+  const marker = options.blocks && /(?:^|\s)\^([A-Za-z0-9-]+)\s*$/.exec(text);
   if (marker) node.dataset.block = marker[1];
-  inline(node, marker ? text.slice(0, marker.index) : text, links);
+  inline(node, marker ? text.slice(0, marker.index) : text, options);
 }
 
 function baseDestination(line) {
   return /^ {0,3}!\[\[([^\[\]\n]+?\.base(?:#[^\[\]\n]+)?)\]\][ \t]*$/i.exec(line)?.[1];
 }
 
-export function renderMarkdown(target, body, { tables = false, links = false, blocks = false, bases = null } = {}) {
+export function renderMarkdown(target, body, options = {}) {
+  const { tables, links, blocks, bases, images } = options;
   const text = body ?? "";
   const previous = rendered.get(target);
   if (previous?.text === text && previous.tables === tables && previous.links === links
-      && previous.blocks === blocks && previous.bases === bases) return;
+      && previous.blocks === blocks && previous.bases === bases && previous.images === images) return;
   const lines = text.replace(/\r\n?/g, "\n").split("\n");
   const contents = document.createDocumentFragment();
   const headings = links === true || links === "codex" ? new Map() : null;
@@ -293,7 +302,7 @@ export function renderMarkdown(target, body, { tables = false, links = false, bl
     }
     const table = tables && tableHeader(lines, index, links);
     if (table) {
-      const [node, next] = readTable(lines, index, table, links);
+      const [node, next] = readTable(lines, index, table, options);
       contents.append(node);
       index = next;
       continue;
@@ -322,7 +331,7 @@ export function renderMarkdown(target, body, { tables = false, links = false, bl
       let item = current;
       while (item.tag === current.tag) {
         const row = document.createElement("li");
-        inlineBlock(row, item.text, links, blocks);
+        inlineBlock(row, item.text, options);
         node.append(row);
         item = block(lines[index] ?? "");
         if (item.tag === current.tag) index++;
@@ -338,7 +347,7 @@ export function renderMarkdown(target, body, { tables = false, links = false, bl
           index++;
         }
       }
-      inlineBlock(node, content.join("\n"), links, blocks);
+      inlineBlock(node, content.join("\n"), options);
       if (headings && /^h[1-6]$/.test(current.tag)) {
         const slug = headingSlug(node.textContent);
         let suffix = headings.get(slug) ?? 0;
@@ -352,5 +361,5 @@ export function renderMarkdown(target, body, { tables = false, links = false, bl
     contents.append(node);
   }
   target.replaceChildren(contents);
-  rendered.set(target, { text, tables, links, blocks, bases });
+  rendered.set(target, { text, tables, links, blocks, bases, images });
 }

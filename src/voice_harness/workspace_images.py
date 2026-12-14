@@ -1,4 +1,4 @@
-"""Local raster images shared by saved Monitor layouts and navigation."""
+"""Local image previews and saved Monitor layout and navigation images."""
 
 import base64
 from hashlib import sha256
@@ -24,20 +24,20 @@ def image_id(value, kind):
     return isinstance(value, str) and re.fullmatch(fr"{kind}-[a-f0-9]{{64}}", value) is not None
 
 
-def cover_preview(path):
+def cover_preview(path, *, edge=480):
     # A decoder can allocate the full source image before scaling it.
     with _COVER_DECODE_LOCK:
-        return _read_cover(path)
+        return _read_cover(path, edge)
 
 
-def _read_cover(path):
+def _read_cover(path, edge):
     with path.open("rb") as file:
         data = file.read(4 * _LIMIT + 1)
     if not 0 < len(data) <= 4 * _LIMIT:
-        raise VoiceError("This image is too large for a Bases preview.")
+        raise VoiceError("Image previews support files up to 8 MiB.")
     suffix = path.suffix.lower()
     if suffix == ".avif":
-        return _avif_cover(data)
+        return _avif_cover(data, edge)
     source = QBuffer()
     source.setData(QByteArray(data))
     source.open(QIODevice.OpenModeFlag.ReadOnly)
@@ -46,18 +46,18 @@ def _read_cover(path):
     reader.setAutoTransform(True)
     size = reader.size()
     if not size.isValid() or size.width() * size.height() > 24_000_000:
-        raise VoiceError("Could not read the Bases image.")
-    if max(size.width(), size.height()) > 480:
-        reader.setScaledSize(size.scaled(QSize(480, 480), Qt.AspectRatioMode.KeepAspectRatio))
+        raise VoiceError("Could not read the image.")
+    if max(size.width(), size.height()) > edge:
+        reader.setScaledSize(size.scaled(QSize(edge, edge), Qt.AspectRatioMode.KeepAspectRatio))
     image = reader.read()
     output = QBuffer()
     output.open(QIODevice.OpenModeFlag.WriteOnly)
     if image.isNull() or not image.save(output, "PNG"):
-        raise VoiceError("Could not read the Bases image.")
+        raise VoiceError("Could not read the image.")
     return {"image": "data:image/png;base64," + base64.b64encode(bytes(output.data())).decode("ascii")}
 
 
-def _avif_cover(data):
+def _avif_cover(data, edge):
     try:
         from PIL import Image, ImageOps
     except ImportError:
@@ -66,12 +66,12 @@ def _avif_cover(data):
     try:
         with Image.open(BytesIO(data), formats=["AVIF"]) as image:
             if not 0 < image.width * image.height <= 24_000_000:
-                raise VoiceError("Could not read the Bases image.")
-            image.thumbnail((480, 480))
+                raise VoiceError("Could not read the image.")
+            image.thumbnail((edge, edge))
             output = BytesIO()
             ImageOps.exif_transpose(image).save(output, "PNG")
     except (KeyError, OSError, ValueError, Image.DecompressionBombError):
-        raise VoiceError("Could not read the Bases image.") from None
+        raise VoiceError("Could not read the image.") from None
     return {"image": "data:image/png;base64," + base64.b64encode(output.getvalue()).decode("ascii")}
 
 

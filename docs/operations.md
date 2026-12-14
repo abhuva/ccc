@@ -549,6 +549,16 @@ Markdown opens in source mode. Use the eye icon to switch between source and
 a rendered preview of headings, emphasis, lists, quotes, code, and pipe
 tables. The frontmatter icon shows or hides the leading YAML block in the
 preview. Frontmatter starts hidden in the preview and is editable in source.
+
+Use `![Chart](images/chart.png)` to show a local image in the preview.
+For spaces, use `![Chart](<images/first chart.png>)` or encode spaces as
+`%20`. Paths start at the Markdown file's folder and must stay inside the
+root where you opened it. Images shrink to fit the panel. Monitor shows
+static previews of PNG, JPEG, GIF, WebP, and BMP files up to 8 MiB and
+24 megapixels. Monitor skips remote images. If an image is unavailable,
+the preview shows its description or path. Use **Reload from disk** to
+refresh images after changing them in another app.
+
 In the preview, relative Markdown links open text files in their own editor
 panels. Heading links jump to the linked heading. Document and web links show
 a viewer status.
@@ -2554,8 +2564,9 @@ headless lifecycle commands, settings forwarding, and saving, switching, and
 resuming layouts while the host stays active. Explorer fixtures check the local root
 boundary, folder navigation, background discovery, paging, pane arrangement,
 exact-name file creation, and the file-open handoff. Editor fixtures check
-Markdown and plain-text editing, autosave, conflicts with external changes,
-concurrent Monitor saves, and saving on close.
+Markdown and plain-text editing, inline image loading and folder boundaries,
+autosave, conflicts with external changes, concurrent Monitor saves, and
+saving on close.
 The embedded fixtures check panel geometry and view identity across window
 resizes and confirm that icon-only panes skip layout writes during wheel zoom.
 They cover Shift+wheel content zoom in grouped tabs and Web Viewer, including
@@ -2599,7 +2610,10 @@ Dock images and order, minimap visibility, and divider position.
 For visible Windows acceptance, choose a disposable folder and resize the
 explorer panes. Create `hello.md` with the plus icon in the Files pane and
 check that it appears in the list while the current view stays open. Open
-a test file in its associated app. Edit a Markdown or plain-text file, wait
+a test file in its associated app. Put a wide `chart.png` next to `hello.md`,
+add `![Chart](chart.png)`, and switch to preview. Narrow the panel and check
+that the whole image remains visible. Switch back to verify the source.
+Edit a Markdown or plain-text file, wait
 for **Saved**, and reopen it to check the saved text. Change the file in
 another app while it is open in Monitor, then edit
 it in Monitor and check that autosave pauses and preserves both the draft
