@@ -7,6 +7,56 @@ import { basesPanel } from "./bases.js";
 export const FILE_EDITOR = "fileEditor";
 const AUTOSAVE_DELAY = 450;
 
+function previewImages(preview, documentId, send) {
+  const pending = new Set();
+  let loading = 0;
+  const observer = new IntersectionObserver(entries => {
+    for (const { target, isIntersecting } of entries) {
+      if (isIntersecting) pending.add(target);
+      else pending.delete(target);
+    }
+    load();
+  }, { root: preview, rootMargin: "200px" });
+
+  function load() {
+    while (loading < 2 && pending.size) {
+      const [placeholder] = pending;
+      pending.delete(placeholder);
+      observer.unobserve(placeholder);
+      if (!placeholder.isConnected) continue;
+      const { destination, label } = placeholder.dataset;
+      loading++;
+      void send({ action: "image", document: documentId, destination }).then(({ image }) => {
+        if (!placeholder.isConnected) return;
+        const img = element("img", "file-editor-image");
+        img.alt = label;
+        img.src = image;
+        placeholder.replaceWith(img);
+      }).catch(() => {
+        placeholder.textContent = `Image unavailable (${label || destination})`;
+      }).finally(() => {
+        loading--;
+        load();
+      });
+    }
+  }
+
+  return {
+    embed({ destination, label }) {
+      const placeholder = element("span", "muted", label || destination);
+      placeholder.dataset.destination = destination;
+      placeholder.dataset.label = label;
+      placeholder.title = destination;
+      observer.observe(placeholder);
+      return placeholder;
+    },
+    clear() {
+      observer.disconnect();
+      pending.clear();
+    },
+  };
+}
+
 function iconToggle(toolbar, label, icon, change) {
   const control = button(toolbar, "", change);
   control.classList.add("file-editor-toggle");
@@ -218,6 +268,7 @@ export function fileEditors(request, { windows, openDocument, openWeb }) {
 
     let previewText, previewParts;
     const embeds = [];
+    const images = previewImages(preview, doc.document, send);
     function embedBase(options) {
       const host = element("div", "file-editor-base");
       if (embeds.length >= 12) {
@@ -228,6 +279,7 @@ export function fileEditors(request, { windows, openDocument, openWeb }) {
       return host;
     }
     function clearEmbeds() {
+      images.clear();
       for (const unmount of embeds.splice(0)) unmount();
     }
     function renderCanvas() {
@@ -263,22 +315,24 @@ export function fileEditors(request, { windows, openDocument, openWeb }) {
       modeToggle.title = showingPreview ? "Show source" : "Show rendered preview";
       editor.readOnly = !!doc.loading || doc.readOnly;
       if (editor.value !== doc.text) editor.value = doc.text;
-      if (showingPreview && previewText !== doc.text) {
+      // Reload also refreshes images when only the attachments changed.
+      if (doc.loading) previewText = undefined;
+      else if (showingPreview && previewText !== doc.text) {
         clearEmbeds();
         previewText = doc.text;
         previewParts = markdown ? splitFrontmatter(doc.text) : { frontmatter: null };
         if (markdown) {
           setText(metadataText, previewParts.frontmatter);
           renderMarkdown(body, previewParts.body, { tables: true, links: true, blocks: true,
-            bases: options => embedBase(options) });
+            images: images.embed, bases: options => embedBase(options) });
         } else renderCanvas();
       }
-      if (showingPreview && doc.anchor) {
+      if (showingPreview && !doc.loading && doc.anchor) {
         const fragment = doc.anchor;
         doc.anchor = null;
         requestAnimationFrame(() => jumpToHeading(fragment));
       }
-      const hasFrontmatter = showingPreview && previewParts.frontmatter !== null;
+      const hasFrontmatter = showingPreview && previewParts?.frontmatter != null;
       const showFrontmatter = hasFrontmatter && doc.showFrontmatter === true;
       frontmatterToggle.disabled = !hasFrontmatter;
       frontmatterToggle.setAttribute("aria-pressed", String(showFrontmatter));

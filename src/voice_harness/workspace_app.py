@@ -472,6 +472,9 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
                 except (OSError, sqlite3.Error):
                     return self.json(500, {"error": "Could not update the local Supernote inbox."})
             if self.path == "/api/editor":
+                if isinstance(data, dict) and data.get("action") == "image":
+                    path = self.server.documents.image_path(data.get("document"), data.get("destination"))
+                    return self.json(200, cover_preview(path, edge=1920))
                 if isinstance(data, dict) and data.get("action") == "follow-codex":
                     root = self.server.codex.local_session_root(data.get("session"))
                     return self.json(200, self.server.documents.open_codex_link(

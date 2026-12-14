@@ -9,7 +9,7 @@ from urllib.parse import unquote, urlsplit
 
 from .contracts import VoiceError
 from .local_file_updates import DocumentChanged as DocumentChanged, document_lock, replace_document
-from .local_files import DocumentVersion, TEXT_LIMIT, local_file, path_parts
+from .local_files import DocumentVersion, RASTER_TYPES, TEXT_LIMIT, local_file, path_parts
 from .workspace_explorer import document_kind
 
 
@@ -50,26 +50,33 @@ class WorkspaceDocuments:
         with self.lock:
             return self._open(root, local_file(root, parts), "markdown")
 
-    def _follow(self, entry, destination):
+    @staticmethod
+    def _parse_link(destination):
         if (not isinstance(destination, str) or not 1 <= len(destination) <= 8192
                 or any(ord(char) < 32 or char == "\\" for char in destination)):
             raise VoiceError("This link has an invalid destination.")
         try:
             link = urlsplit(destination.strip())
-            if link.scheme in ("http", "https"):
-                if not link.hostname or link.username is not None or link.port == 0:
-                    raise ValueError
-                return {"route": "web", "url": link.geturl()}
+            if link.scheme in ("http", "https") and (
+                    not link.hostname or link.username is not None or link.port == 0):
+                raise ValueError
+            return link
+        except ValueError:
+            raise VoiceError("This link has an invalid destination.") from None
+
+    @staticmethod
+    def _local_link(entry, link):
+        if link.scheme or link.netloc:
+            raise VoiceError("This link uses an unsupported address.")
+        try:
             path = unquote(link.path, errors="strict")
             fragment = unquote(link.fragment, errors="strict")
         except ValueError:
             raise VoiceError("This link has an invalid destination.") from None
-        if link.scheme or link.netloc:
-            raise VoiceError("This link uses an unsupported address.")
         if link.query or path.startswith("/") or "\\" in path:
             raise VoiceError("Use a relative link within the note’s explorer root.")
         if not path and fragment:
-            return {"route": "anchor", "fragment": fragment}
+            return None, fragment
         if not path:
             raise VoiceError("This link has no destination.")
 
@@ -82,7 +89,27 @@ class WorkspaceDocuments:
                 parts.pop()
             elif part not in ("", "."):
                 parts.append(part)
-        target = local_file(root, path_parts(parts))
+        return local_file(root, path_parts(parts)), fragment
+
+    def image_path(self, handle, destination):
+        with self.lock:
+            entry = self.entry_for(handle)
+            if document_kind(entry[1][-1]) != "markdown":
+                raise VoiceError("Open a Markdown file to preview images.")
+            local_file(*entry)
+            target, _ = self._local_link(entry, self._parse_link(destination))
+            if target is None or target.suffix.lower() not in RASTER_TYPES:
+                raise VoiceError("Choose a supported local image.")
+            return target
+
+    def _follow(self, entry, destination):
+        link = self._parse_link(destination)
+        if link.scheme in ("http", "https"):
+            return {"route": "web", "url": link.geturl()}
+        target, fragment = self._local_link(entry, link)
+        if target is None:
+            return {"route": "anchor", "fragment": fragment}
+        root, _ = entry
         kind = document_kind(target.name)
         if kind:
             return {"route": "editor", "fragment": fragment, **self._open(root, target, kind)}

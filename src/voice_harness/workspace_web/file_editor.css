@@ -80,6 +80,7 @@
   font: .94rem/1.55 ui-monospace, Consolas, monospace;
 }
 .file-editor-preview { line-height: 1.55; }
+.file-editor-image { max-width: 100%; height: auto; vertical-align: middle; }
 .file-editor-link-notice { position: sticky; inset-block-start: 0; height: 0; z-index: 1; }
 .file-editor-link-status {
   margin: 0;

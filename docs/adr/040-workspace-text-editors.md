@@ -16,9 +16,9 @@ save to the file after a short pause and show their save status.
 ## Decision
 
 Marc and Codex agreed to open supported text files in their own Trellis
-panels. Markdown uses Monitor's text-only DOM renderer for preview. Using
-the renderer keeps source text inert and gives the preview the same basic
-formatting as Monitor chat. The file editor supports UTF-8 up to 1 MiB.
+panels. Markdown uses Monitor's DOM renderer for preview. It treats raw HTML
+as text and gives the preview the same basic formatting as Monitor chat.
+The file editor supports UTF-8 up to 1 MiB.
 
 The headless editor module authorizes the initial open against the active
 local explorer root. It issues a session handle for that specific entry and
@@ -46,6 +46,11 @@ panel or open a new panel. The module returns separate routes for heading
 jumps, other local documents, and HTTP or HTTPS addresses. The preview
 dispatches local documents and web addresses to distinct viewer callbacks.
 Viewers can use these targets without changes to Markdown parsing.
+
+The Markdown editor opts into inline images. Monitor resolves each image
+relative to the open note under the same root checks as local links. Its
+image decoder returns a size-limited PNG preview. Only that preview can
+become an image source. Markdown cannot trigger external image requests.
 
 Codex transcripts also open supported local text files. On link activation,
 Monitor obtains the working directory from the authenticated local Codex

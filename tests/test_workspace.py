@@ -296,7 +296,7 @@ class WorkspaceTests(unittest.TestCase):
     def test_bases_previews_reject_an_oversized_svg_before_rendering(self):
         svg = self.root / "large.svg"
         svg.write_text('<svg xmlns="http://www.w3.org/2000/svg" width="10000" height="10000"/>', encoding="utf-8")
-        with self.assertRaisesRegex(VoiceError, "Could not read the Bases image"):
+        with self.assertRaisesRegex(VoiceError, "Could not read the image"):
             cover_preview(svg)
 
     def test_bases_previews_scale_avif_to_bounded_png(self):
@@ -1604,6 +1604,34 @@ views:
             save(second, two, "Second draft")
         self.assertEqual(note.read_text(encoding="utf-8"), "First draft")
 
+    def test_file_editor_previews_images_only_under_the_open_notes_root(self):
+        project = self.root / "project"
+        nested = project / "nested"
+        nested.mkdir(parents=True)
+        (nested / "start.md").write_text("# Start", encoding="utf-8")
+        (project / "invalid.png").write_text("Not an image", encoding="utf-8")
+        self.fixture_image("project/a photo.jpg")
+        self.fixture_image("outside.jpg")
+        self.server.explorer.select_root(project)
+        root = self.server.explorer.selection[0]
+        code, source = self.request("PUT", "/api/editor", {
+            "action": "open", "entry": {"root": root, "path": ["nested", "start.md"]},
+        })
+        self.assertEqual(code, 200)
+        self.server.explorer.select_root(nested)
+        request = {"action": "image", "document": source["document"], "destination": "../a%20photo.jpg"}
+        self.assertEqual(self.request("PUT", "/api/editor", request, auth=False)[0], 403)
+        self.assertEqual(self.request("PUT", "/api/editor", {**request, "document": "unknown"})[0], 409)
+        code, result = self.request("PUT", "/api/editor", request)
+        self.assertEqual(code, 200)
+        self.assertTrue(result["image"].startswith("data:image/png;base64,"))
+        preview = QImage.fromData(b64decode(result["image"].split(",")[1]))
+        self.assertEqual((preview.width(), preview.height()), (24, 16))
+        for target in ("../../outside.jpg", "../%2e%2e/outside.jpg", "/outside.jpg", "#heading",
+                       "start.md", "../invalid.png", "missing.png", "file:///C:/test.png",
+                       "//example.test/test.png", "https://example.test/test.png", "data:image/png;base64,AA=="):
+            self.assertEqual(self.request("PUT", "/api/editor", {**request, "destination": target})[0], 409, target)
+
     def test_file_editor_resolves_relative_links_and_returns_viewer_routes(self):
         project = self.root / "project"
         nested = project / "nested"
@@ -1781,6 +1809,10 @@ views:
             self.skipTest("Run this module separately to initialize WebEngine with a program name")
         note = self.root / "note.md"
         note.write_text("# Original\n", encoding="utf-8")
+        wide = QImage(2400, 120, QImage.Format.Format_RGB32)
+        wide.fill(Qt.GlobalColor.darkCyan)
+        self.assertTrue(wide.save(str(self.root / "wide chart.png")))
+        self.fixture_image("badge.png")
         plain = self.root / "plain.txt"
         plain.write_text("Plain text", encoding="utf-8")
         (self.root / "linked note.md").write_text("# Target\n", encoding="utf-8")
@@ -1804,6 +1836,10 @@ views:
                 return editor.parentElement.querySelector('.file-editor-status').textContent;
             }})()""")
 
+        def click_editor_button(label):
+            javascript(f"""[...document.querySelectorAll('.file-editor-toolbar button')]
+                .find(button => button.textContent === {json.dumps(label)}).click()""")
+
         wait_for("""!!document.querySelector('.explorer-file[title="note.md"]')""")
         javascript("""document.querySelector('.explorer-file[title="note.md"]').click()""")
         note_editor = '.file-editor-source[aria-label="Edit note.md"]'
@@ -1811,8 +1847,11 @@ views:
         content = (
             '---\ntitle: Fixture\nnote: <img src="metadata">\n---\n'
             '# Updated\n\n**bold** and <img src="x">\n\n'
+            '![Chart](<wide chart.png> "Quarterly")\n\n'
+            '`![Example](badge.png)` and \\![Literal](badge.png)\n\n'
+            '- ![Missing](missing.png)\n\n'
             '| Name | Amount | Status |\n| :--- | ---: | :---: |\n'
-            '| `left\\|right` | 12 | **Ready** |\n\n'
+            '| `left\\|right` | 12 | **Ready** ![Badge](badge.png) |\n\n'
             '## After the table\n'
         )
         self.assertEqual(edit(note_editor, content), "Unsaved changes")
@@ -1821,12 +1860,19 @@ views:
         mode = '.file-editor-modes button[aria-label="Rendered preview"]'
         metadata = '.file-editor-modes button[aria-label="Show frontmatter"]'
         javascript(f"document.querySelector({json.dumps(mode)}).click()")
+        wait_for("""document.querySelector('.file-editor-preview img[alt="Chart"]')?.naturalWidth === 1920
+            && document.querySelector('.file-editor-preview td img[alt="Badge"]')?.naturalHeight === 16
+            && document.querySelector('.file-editor-preview li')?.textContent.includes('Image unavailable (Missing)')""")
         self.assertTrue(javascript("""(() => {
             const preview = document.querySelector('.file-editor-preview');
             const table = preview.querySelector('table');
+            const chart = preview.querySelector('img[alt="Chart"]');
             return !preview.hidden && preview.querySelector('h1').textContent === 'Updated'
                 && preview.querySelector('strong').textContent === 'bold'
-                && preview.textContent.includes('<img src="x">') && !preview.querySelector('img')
+                && preview.textContent.includes('<img src="x">') && preview.querySelectorAll('img').length === 2
+                && chart.width <= preview.clientWidth && chart.width > 0
+                && preview.querySelector('p code').textContent === '![Example](badge.png)'
+                && preview.textContent.includes('![Literal](badge.png)')
                 && !preview.innerText.includes('title: Fixture')
                 && table.querySelector('thead th').textContent === 'Name'
                 && table.querySelector('tbody code').textContent === 'left|right'
@@ -1844,6 +1890,9 @@ views:
         })()"""))
         javascript(f"document.querySelector({json.dumps(metadata)}).click()")
         self.assertTrue(javascript("document.querySelector('.file-editor-frontmatter').hidden"))
+        self.fixture_image("missing.png")
+        click_editor_button("Reload from disk")
+        wait_for("""document.querySelector('.file-editor-preview li img[alt="Missing"]')?.naturalWidth === 24""")
         javascript(f"document.querySelector({json.dumps(mode)}).click()")
         self.assertEqual(javascript(f"document.querySelector({json.dumps(note_editor)}).value"), content)
 
@@ -1870,10 +1919,6 @@ views:
             if data["action"] == "save" and retry_actions.count("save") == 1:
                 raise VoiceError("Temporary save error.")
             return change_document(data)
-
-        def click_editor_button(label):
-            javascript(f"""[...document.querySelectorAll('.file-editor-toolbar button')]
-                .find(button => button.textContent === {json.dumps(label)}).click()""")
 
         javascript("window.confirm = () => true")
         editor_status = "document.querySelector('.file-editor-status').textContent"
@@ -3681,7 +3726,7 @@ views:
         window.load_workspace()
         javascript, wait_for = page_controls(lambda: window.web_view.page())
         wait_for("document.querySelector('#theme')?.disabled === false")
-        markdown = json.dumps("# Heading\n\n**Bold and *italic***\n\n<img src=x>\n\n- One\n- Two")
+        markdown = json.dumps("# Heading\n\n**Bold and *italic***\n\n<img src=x> ![Badge](badge.png)\n\n- One\n- Two")
         javascript(
             "import(new URL('/session_markdown.js', location.href).href).then(({renderMarkdown}) => {"
             "const bubble = document.createElement('div');"
