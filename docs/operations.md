@@ -858,9 +858,12 @@ execution directory, task branch, full base commit ID, and source folder.
 Each task starts with the tracked files from the selected
 project's current commit. Uncommitted edits and local runtime files stay in
 the source checkout. Every turn in the task uses the same worktree and branch.
-If the checkout changes branches during a turn, **Stop** can still interrupt
-it. Switch back to the task branch before reopening the session or sending
-another prompt.
+If the checkout switches branches or detaches HEAD, open **Codex → Session
+Manager**, select the machine, and choose **Open**. You can watch an active
+turn and use **Stop**, or read a finished conversation even after the service
+restarts. The **Worktree** pill shows the assigned task branch. To send a
+prompt or answer an approval, return to that branch and reopen the panel or
+wait for the stream to refresh.
 
 Closing Monitor retains the work. Choose the task in **Session Manager** to
 reopen it and use the displayed worktree directory to inspect its status or
@@ -1266,7 +1269,13 @@ window and the routed request's 8 MiB envelope also apply.
 **Thinking mode** offers **Off**, **On**, and **Server default**. With
 thinking on, choose a token limit and expand **Thinking** for the
 trace. **Max output tokens** covers both thinking and the final response.
-The output transcript and carried history contain the final response.
+Set it to `0` to let a local model generate until its stop token or the
+remaining context is used. When the endpoint cannot report the formatted
+prompt count, the endpoint determines the available output budget. Use
+**Stop** to interrupt generation. The generation timeout and reply size
+limit still apply. Routed requests with a zero limit or a limit above
+4,096 require an updated worker. The output transcript and carried history
+contain the final response.
 
 Clear **Include previous turns** to send each prompt independently. **Stop** cancels the current
 generation. **Clear chat** also cancels a running generation and resets the

@@ -184,10 +184,8 @@ class CodexSessions:
             raise VoiceError("This Codex session is unavailable on the selected machine.")
         return session
 
-    def get(self, scope, ident, *, for_stop=False, for_events=False):
+    def get(self, scope, ident, *, for_stop=False):
         session = self.lookup(scope, ident)
-        if for_events and session.read_only():
-            return session
         if session.record.get("deleted"):
             raise VoiceError("This Codex conversation was deleted.")
         if not (for_stop and session.record.get("backgroundTask")):
@@ -320,7 +318,8 @@ class CodexSession:
             os.fsync(file.fileno())
         temporary.replace(path)
 
-    def check_root(self, *, for_stop=False):
+    def check_root(self, *, for_stop=False, for_events=False):
+        """Verify the checkout and report whether observation must be read-only."""
         if self.read_only():
             raise VoiceError("This Codex conversation is read-only.")
         scope, place, root = (self.record[key] for key in ("scope", "place", "root"))
@@ -332,9 +331,15 @@ class CodexSession:
                 raise VoiceError("Complete the isolated worktree setup from Saved session first.")
             if root != self.owner.worktree_path(self.id):
                 raise VoiceError("The isolated Git worktree is unavailable at its saved path.")
-            if not for_stop and codex_worktrees.git_directory(
-                    root, worktree["common"], worktree["branch"]) != worktree["gitDir"]:
+            if for_stop:
+                return False
+            git_dir, on_branch = codex_worktrees.checkout_state(root, worktree["common"], worktree["branch"])
+            if git_dir != worktree["gitDir"]:
                 raise VoiceError("The isolated Git worktree is unavailable at its saved path.")
+            if not on_branch and not for_events:
+                raise VoiceError("Switch the isolated worktree back to its task branch before resuming.")
+            return not on_branch
+        return False
 
     def worktree_pending(self):
         worktree = self.record.get("worktree")
@@ -406,7 +411,13 @@ class CodexSession:
         self.changed.notify_all()
 
     def frames(self):
-        self.load()
+        # Validate before the HTTP handler sends headers. Branch changes affect
+        # this connection only, never the saved task or its assigned branch.
+        changed_branch = not self.read_only() and self.check_root(for_events=True)
+        self.load(history_only=changed_branch)
+        return self._frames(changed_branch)
+
+    def _frames(self, changed_branch):
         last = -1
         last_keys = None
         deadline = monotonic() + 30
@@ -437,6 +448,11 @@ class CodexSession:
                         "reset": reset,
                         "turns": [turn_snapshot(turn) for turn in turns],
                     }
+                    if changed_branch:
+                        frame["session"]["readOnly"] = True
+                        frame["session"]["worktree"]["branchChanged"] = True
+                        frame["notice"] = " ".join(filter(None, (frame["notice"],
+                            "Worktree branch changed. Return to the task branch to send or answer approvals.")))
                     frame = json.dumps(frame, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
             yield (frame or b"") + b"\n"
             # Coalesce token bursts while retaining the latest state for reconnect.
@@ -444,17 +460,17 @@ class CodexSession:
                 with self.changed:
                     self.changed.wait_for(lambda: self.closed, timeout=0.1)
 
-    def load(self):
+    def load(self, *, history_only=False):
         with self.changed:
             if self.hydrated or self.loading or self.active or self.closed or self.maintaining:
                 return
             self.loading = True
             self.signal()
-        background(self._load)
+        background(self._load, history_only)
 
-    def _load(self):
+    def _load(self, history_only):
         try:
-            if self.read_only():
+            if history_only or self.read_only():
                 with self.io:
                     thread = self.record["thread"]
                     history = self.owner.management.history(thread, self.record["has_history"])

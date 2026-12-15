@@ -11,7 +11,8 @@ from PyQt6.QtWidgets import (
 )
 
 from .completion import (
-    DEFAULT_ENDPOINT, DEFAULT_SYSTEM, GENERATION_TIMEOUT, MAX_GENERATION_SECONDS, MAX_PROMPT_CHARS, PROMPT_LIMIT,
+    DEFAULT_ENDPOINT, DEFAULT_SYSTEM, GENERATION_TIMEOUT, MAX_GENERATION_SECONDS, MAX_OUTPUT_TOKENS, MAX_PROMPT_CHARS,
+    PROMPT_LIMIT,
     CompletionRequest, GenerationSettings,
 )
 from .contracts import VoiceError
@@ -113,7 +114,8 @@ class Playground(QWidget):
         sampling.addLayout(left, 1)
         sampling.addLayout(right, 1)
         self.temperature = decimal(0, 2, 0.1)
-        self.tokens = integer(1, 4096, 192)
+        self.tokens = integer(0, MAX_OUTPUT_TOKENS, 192)
+        self.tokens.setSpecialValueText("No reply cap")
         self.top_p = decimal(0, 1, 0.95)
         self.top_k = integer(0, 512, 50)
         self.repeat = decimal(0.5, 2, 1.1)
@@ -137,7 +139,7 @@ class Playground(QWidget):
         left.addRow("Top &k", self.top_k)
         left.addRow("&Thinking mode", self.thinking_mode)
         left.addRow("Prompt limit (characters)", self.prompt_limit)
-        self.tokens.setToolTip("The output limit includes thinking and final reply tokens.")
+        self.tokens.setToolTip("A positive limit includes thinking and final reply tokens. Zero uses the available context.")
         right.addRow("Max output &tokens", self.tokens)
         right.addRow("Repetition &penalty", self.repeat)
         right.addRow("Random s&eed", self.seed)

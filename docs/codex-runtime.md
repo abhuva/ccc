@@ -116,9 +116,12 @@ For an [isolated task](operations.md#codex-tasks-in-isolated-worktrees), the
 same service records an explicit commit from the selected repository, creates
 a dedicated branch and worktree, and uses that directory as the App Server
 working directory. The original source stays authorized for the lifetime
-of the task. Before attaching or submitting work, the service verifies the
-managed checkout and its branch. A retry of pending setup uses the same
-session ID and base commit.
+of the task. A live event stream can reconnect to the same managed checkout
+after a branch switch or detached HEAD. It reads the active turn from memory
+and opens idle history read-only from the Codex profile if needed. This
+doesn't resume the thread or change the saved task branch. The service
+verifies the assigned branch for thread resumes, submissions, and approval
+decisions. A retry of pending setup uses the same session ID and base commit.
 
 The service writes thread references, settings, and submission receipts in
 `var/codex-sessions/` on the execution host. Codex stores the full transcript
@@ -157,6 +160,15 @@ the composer, folder picker, transcript and panel reconnects. They check
 the last paragraph of a long reply before and after reload. The service
 fixture compares the complete reply across a restart. Disposable
 repositories cover independent staging, cleanup safeguards and history.
+
+Remote fixtures reconnect after a branch switch and detached HEAD. They
+check the transcript, pending approval, and Stop through the terminal event,
+then verify completed history opens read-only after a service restart.
+For visible acceptance, switch branches in a disposable task during a turn,
+close its panel, and reopen it from **Session Manager** on the same host.
+Check that activity remains visible through a stream refresh and that
+**Stop** reports the interruption. Reopen the idle session and verify its
+transcript is visible and Send is disabled. Restore the task branch before resuming.
 
 ### Installed acceptance
 

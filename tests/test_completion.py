@@ -20,7 +20,8 @@ from voice_harness.completion_runtime import CompletionRuntime
 from voice_harness.completion_work import CompletionPreferences
 from voice_harness.contracts import VoiceError
 from voice_harness.harness import Harness
-from voice_harness.lfm3_prompt import context_budget
+from voice_harness.lfm3_prompt import PromptBudget, context_budget
+from voice_harness.llm import MAX_REPLY
 from voice_harness.local_llama import LlamaProfile, gpu_slot, open_loopback
 from voice_harness.model_discovery import BONSAI_COMPLETION_ID, ModelDiscovery
 from voice_harness.node_inventory import NodeIdentity
@@ -125,6 +126,27 @@ class CompletionTests(unittest.TestCase):
                                  [root + "/props?model=fixture", root + "/apply-template", root + "/tokenize"])
         with patch("voice_harness.lfm3_prompt.metadata", side_effect=[props, {"unsupported": True}]):
             self.assertEqual(context_budget(root + "/v1/chat/completions", {"model": "fixture"}, Event()).context, 4096)
+
+    def test_completion_without_output_cap_uses_remaining_context(self):
+        request = CompletionRequest("Test", generation=GenerationSettings(max_tokens=0))
+        with patch("voice_harness.completion.context_budget", return_value=PromptBudget(1000, 32768)):
+            self.assertEqual(generate(self.endpoint, OFFER.model, request, Event()).text, "First answer.")
+        self.assertEqual(self.posts[-1]["max_tokens"], 31768)
+        with patch("voice_harness.completion.context_budget", return_value=PromptBudget(32768, 32768)):
+            with self.assertRaisesRegex(VoiceError, "exceeds the context"):
+                generate(self.endpoint, OFFER.model, request, Event())
+        generate(self.endpoint, OFFER.model, request, Event())
+        self.assertNotIn("max_tokens", self.posts[-1])
+
+    def test_completion_counts_reply_text_instead_of_stream_envelope(self):
+        event = b'data: {"choices":[{"delta":{"content":"x"}}],"padding":"' + b"x" * 1000 + b'"}\n\n'
+        count = MAX_REPLY // len(event) + 1
+        stream = [event] * count + [b"data: [DONE]\n\n"]
+        request = CompletionRequest("Test", generation=GenerationSettings(max_tokens=16384))
+        with (patch("voice_harness.completion.context_budget", return_value=PromptBudget(1000, 32768)),
+              patch("voice_harness.completion.packets", return_value=iter(stream)) as post):
+            self.assertEqual(generate(self.endpoint, OFFER.model, request, Event()).text, "x" * count)
+        self.assertEqual(post.call_args.args[2]["max_tokens"], 16384)
 
     def test_http_checks_cancellation_after_connection_and_preserves_port_defaults(self):
         from http.client import HTTPConnection, HTTPSConnection

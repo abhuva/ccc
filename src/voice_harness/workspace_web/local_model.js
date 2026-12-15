@@ -4,7 +4,7 @@ import { action, button, choice, details, field, offlineSummary, picker, status,
 const DEFAULT_SYSTEM = "Keep replies brief and natural for a voice conversation. Use plain text.";
 const key = JSON.stringify;
 const numberFields = [
-  ["temperature", "Temperature", 0, 2, "any"], ["max_tokens", "Max output tokens", 1, 4096],
+  ["temperature", "Temperature", 0, 2, "any"], ["max_tokens", "Max output tokens (0 for no reply cap)", 0, 1048576],
   ["top_p", "Top p", 0, 1, "any"], ["top_k", "Top k", 0, 512],
   ["repeat_penalty", "Repetition penalty", .5, 2, "any"], ["seed", "Seed (−1 for random)", -1, 2147483647],
   ["thinking_limit", "Thinking token limit", -1, 4096], ["prompt_limit", "Prompt limit (characters)", 1, 524288],

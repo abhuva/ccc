@@ -669,7 +669,7 @@ class CodexTests(unittest.TestCase):
                 restored = self.until(stream, lambda state: state["turns"])
             self.assertEqual(restored["session"]["branch"], branch)
 
-    def test_stop_reaches_active_isolated_turn_after_checkout_switches_branch(self):
+    def test_reconnect_and_stop_active_isolated_turn_after_checkout_switches_branch(self):
         self.init_project_git()
         service, key = self.service.remote, self.service.remote.key
         settings = self.isolated_settings("Project")
@@ -680,14 +680,33 @@ class CodexTests(unittest.TestCase):
         prompt = {"id": uuid4().hex, "text": "Wait for an interrupt"}
         with self.response("GET", path + "/events", key=key, server=service) as stream:
             self.assertEqual(self.request("PUT", path + "/send", prompt, key=key, server=service)[0], 202)
-            self.until(stream, lambda state: state["approvals"])
-            self.git(root, "switch", "--detach")
+            live = self.until(stream, lambda state: state["approvals"])
+        session = self.service.sessions.lookup("remote", settings["id"])
+        thread = session.record["thread"]
+        self.git(root, "switch", "-c", "fixture-changed-branch")
+        with patch.dict(session.record["worktree"], {"gitDir": "another checkout"}):
             self.assertEqual(self.request("GET", path + "/events", key=key, server=service)[0], 409)
+        with patch.dict(self.service.sessions.roots, {"Project": str(self.root)}):
+            self.assertEqual(self.request("GET", path + "/events", key=key, server=service)[0], 409)
+        with self.response("GET", path + "/events", key=key, server=service) as stream:
+            self.assertEqual(stream.status, 200)
+            resumed = self.until(stream, lambda state: state["approvals"])
+            self.assertEqual(resumed["session"]["branch"], result["session"]["branch"])
+            self.assertEqual(resumed["activeRequest"], prompt["id"])
+            self.assertEqual(resumed["approvals"], live["approvals"])
+            self.assertEqual(resumed["turns"], live["turns"])
+            self.assertEqual(session.record["thread"], thread)
+            decision = {"id": live["approvals"][0]["id"], "decision": "accept"}
+            self.assertEqual(self.request("PUT", path + "/approve", decision, key=key, server=service)[0], 409)
             next_prompt = {**prompt, "id": uuid4().hex}
             code, denied = self.request("PUT", path + "/send", next_prompt, key=key, server=service)
             self.assertEqual(code, 409, denied)
             self.assertIn("back to its task branch", denied["error"])
 
+        self.git(root, "switch", "--detach")
+        with self.response("GET", path + "/events", key=key, server=service) as stream:
+            self.assertEqual(stream.status, 200)
+            self.assertEqual(self.until(stream, lambda state: state["approvals"])["activeRequest"], prompt["id"])
             stop = {"id": prompt["id"]}
             with patch.dict(self.service.sessions.roots, {"Project": str(self.root)}):
                 self.assertEqual(self.request("PUT", path + "/stop", stop, key=key, server=service)[0], 409)
@@ -696,6 +715,50 @@ class CodexTests(unittest.TestCase):
             self.assertEqual(self.request("PUT", path + "/stop", stop, key=key, server=service)[0], 202)
             interrupted = self.until(stream, lambda state: not state["session"]["active"])
             self.assertEqual(interrupted["turns"][-1]["status"], "interrupted")
+        with self.response("GET", path + "/events", key=key, server=service) as stream:
+            idle = self.until(stream, lambda state: state["turns"])
+            self.assertTrue(idle["session"]["readOnly"])
+            self.assertEqual(idle["turns"][-1]["status"], "interrupted")
+        self.git(root, "switch", result["session"]["branch"])
+        with self.response("GET", path + "/events", key=key, server=service) as stream:
+            self.assertEqual(stream.status, 200)
+            restored = self.until(stream, lambda state: state["turns"])["session"]
+            self.assertFalse(restored["active"])
+            self.assertFalse(restored["readOnly"])
+
+    def test_completed_remote_task_opens_history_after_branch_change_and_restart(self):
+        self.init_project_git()
+        remote = self.service.remote
+        settings = self.isolated_settings("Project")
+        code, result = self.request("PUT", "/v1/sessions", settings, remote.key, remote)
+        self.assertEqual(code, 200, result)
+        path = f"/v1/sessions/{settings['id']}"
+        prompt = {"id": uuid4().hex, "text": "Finish the task"}
+        self.assertEqual(self.request("PUT", path + "/send", prompt, remote.key, remote)[0], 202)
+        with self.response("GET", path + "/events", key=remote.key, server=remote) as stream:
+            approval = self.until(stream, lambda state: state["approvals"])["approvals"][0]
+            decision = {"id": approval["id"], "decision": "accept"}
+            self.assertEqual(self.request("PUT", path + "/approve", decision, remote.key, remote)[0], 202)
+            self.until(stream, lambda state: not state["session"]["active"])
+        root = result["session"]["root"]
+        self.git(root, "switch", "-c", "fixture-finished")
+        restarted = self.restart()
+        remote = restarted.remote
+        session = restarted.sessions.lookup("remote", settings["id"])
+        with self.response("GET", path + "/events", key=remote.key, server=remote) as stream:
+            self.assertEqual(stream.status, 200)
+            state = self.until(stream, lambda state: not state["loading"])
+            self.assertTrue(state["session"]["readOnly"])
+            self.assertTrue(state["session"]["worktree"]["branchChanged"])
+            self.assertIn("Fixture **reply**", json.dumps(state["turns"]))
+            self.assertEqual(state["turns"][-1]["status"], "completed")
+            self.assertIsNone(session.rpc)
+        prompt["id"] = uuid4().hex
+        self.assertEqual(self.request("PUT", path + "/send", prompt, remote.key, remote)[0], 409)
+        self.assertEqual(self.git(root, "branch", "--show-current"), "fixture-finished")
+        self.git(root, "switch", result["session"]["branch"])
+        with self.response("GET", path + "/events", key=remote.key, server=remote) as stream:
+            self.assertFalse(self.until(stream, lambda state: state["turns"])["session"]["readOnly"])
 
     def test_isolated_worktree_setup_resumes_from_its_recorded_commit(self):
         endpoint = "/api/codex/local/sessions"

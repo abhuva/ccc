@@ -206,15 +206,16 @@ class CodexHandler(BaseHTTPRequestHandler):
                 if match and match[2] == "task-result" and scope == "local":
                     return self.json(200, sessions.lookup(scope, match[1]).task_result())
                 if match and match[2] == "events":
-                    session = sessions.get(scope, match[1], for_events=True)
+                    session = sessions.lookup(scope, match[1])
                     if session.record.get("deleted"):
                         return self.json(410, {"error": "This Codex conversation was deleted."})
+                    frames = session.frames()
                     self.send_response(200)
                     self.send_header("Content-Type", "application/x-ndjson; charset=utf-8")
                     self.send_header("Cache-Control", "no-store")
                     self.send_header("Connection", "close")
                     self.end_headers()
-                    for frame in session.frames():
+                    for frame in frames:
                         self.wfile.write(frame)
                         self.wfile.flush()
                     return

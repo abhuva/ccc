@@ -53,7 +53,7 @@ def plan(source):
     return {"source": source, "base": base, "common": str(common)}
 
 
-def git_directory(root, common, branch):
+def checkout_state(root, common, branch):
     try:
         path = Path(root)
         pointer = path / ".git"
@@ -71,9 +71,14 @@ def git_directory(root, common, branch):
         head = (git_dir / "HEAD").read_text(encoding="utf-8").strip()
     except (OSError, ValueError, RuntimeError):
         raise VoiceError("The isolated Git worktree is unavailable at its saved path.") from None
-    if head != f"ref: refs/heads/{branch}":
+    return str(git_dir), head == f"ref: refs/heads/{branch}"
+
+
+def git_directory(root, common, branch):
+    git_dir, on_branch = checkout_state(root, common, branch)
+    if not on_branch:
         raise VoiceError("Switch the isolated worktree back to its task branch before resuming.")
-    return str(git_dir)
+    return git_dir
 
 
 def prepare(root, branch, planned):

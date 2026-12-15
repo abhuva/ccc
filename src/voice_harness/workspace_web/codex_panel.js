@@ -107,6 +107,7 @@ function sessionStage({ session, loading, stopping, starting, approvals }) {
   if (session.waitingForInput) return ["Waiting for input", "warn"];
   if (approvals.length) return ["Waiting for approval", "warn"];
   if (starting) return ["Starting Codex…", "warn"];
+  if (session.worktree?.branchChanged && !session.active) return ["Read-only history", "warn"];
   return session.active ? ["Running…", "warn"] : ["Ready", "good"];
 }
 
@@ -761,7 +762,7 @@ export function codexPanel(request, stream, openCodexLink, openManager) {
 
       function chatControls() {
         const readOnly = current?.session.readOnly || current?.session.maintaining;
-        const badge = !online || current.loading || readOnly ? null : current.session.active ? workingBadge : readyBadge;
+        const badge = !online || current.loading ? null : current.session.active ? workingBadge : readOnly ? null : readyBadge;
         if (view.badge !== badge) view.setBadge(badge);
         const composerLocked = Boolean(readOnly || current?.session?.backgroundTask);
         setDisabled(composer, composerLocked);
@@ -775,7 +776,7 @@ export function codexPanel(request, stream, openCodexLink, openManager) {
           setDisabled(control, send.disabled || !attachedCatalog?.turnSettings || !attachedCatalog.models.length);
         setDisabled(stop, !online || busy || !current.activeRequest || current.stopping);
         for (const row of approvals.values())
-          for (const control of row.controls) setDisabled(control, !online || busy || current.stopping);
+          for (const control of row.controls) setDisabled(control, !online || busy || current.stopping || readOnly);
       }
 
       async function command(action, data) {

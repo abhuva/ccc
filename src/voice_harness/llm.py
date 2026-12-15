@@ -77,28 +77,37 @@ def parse_profiles(section):
         raise VoiceError("Could not read the saved LLM profiles.") from None
 
 
-def chunks(packets, streaming, stop, *, on_reasoning=None):
+def chunks(packets, streaming, stop, *, on_reasoning=None, limit_stream_wire=True):
     size = 0
+    content_size = 0
     pending = bytearray()
     finished = False
 
     def content(message):
+        nonlocal content_size
         reasoning = message.get("reasoning_content")
+        text = message.get("content")
+        if streaming and not limit_stream_wire:
+            content_size += sum(len(piece.encode()) for piece in (reasoning, text) if isinstance(piece, str))
+            if content_size > MAX_REPLY:
+                raise VoiceError("The LLM reply exceeded the size limit.")
         if on_reasoning is not None and isinstance(reasoning, str):
             on_reasoning(reasoning)
-        return message.get("content")
+        return text
 
     try:
         for packet in packets:
             if stop.is_set():
                 return
             size += len(packet)
-            if size > MAX_REPLY:
+            if (not streaming or limit_stream_wire) and size > MAX_REPLY:
                 raise VoiceError("The LLM reply exceeded the size limit.")
             pending.extend(packet)
             if not streaming:
                 continue
             while (end := pending.find(b"\n")) >= 0:
+                if end > MAX_REPLY:
+                    raise VoiceError("The LLM reply frame exceeded the size limit.")
                 line = bytes(pending[:end]).strip()
                 del pending[:end + 1]
                 if not line.startswith(b"data:"):
@@ -117,6 +126,8 @@ def chunks(packets, streaming, stop, *, on_reasoning=None):
                                 raise ValueError
                             yield text
                         finished |= choice.get("finish_reason") in ("stop", "length")
+            if len(pending) > MAX_REPLY:
+                raise VoiceError("The LLM reply frame exceeded the size limit.")
         if stop.is_set():
             return
         if streaming:
@@ -169,7 +180,7 @@ DEFAULT_HISTORY_CHARS = 24 * 1024
 
 class ChatClient:
     def __init__(self, profile, key, *, manager=None, post=post_packets, sampling=None,
-                 history_chars=DEFAULT_HISTORY_CHARS):
+                 history_chars=DEFAULT_HISTORY_CHARS, limit_stream_wire=True):
         if manager is None and post is post_packets:
             from PyQt6.QtNetwork import QNetworkAccessManager
             manager = QNetworkAccessManager()
@@ -179,6 +190,7 @@ class ChatClient:
         self.speaker = f"LLM · {profile.name}"
         self.history = deque(maxlen=8)
         self.history_chars = history_chars
+        self.limit_stream_wire = limit_stream_wire
 
     def send(self, request, stop, *, on_reasoning=None, history_pairs=None):
         profile = self.profile
@@ -198,7 +210,8 @@ class ChatClient:
                             service=profile.name, on_submit=request.on_submit)
         parts = []
         try:
-            reply = chunks(packets, profile.stream, stop, on_reasoning=on_reasoning)
+            reply = chunks(packets, profile.stream, stop, on_reasoning=on_reasoning,
+                           limit_stream_wire=self.limit_stream_wire)
             if on_reasoning is not None:
                 reply = separate_thinking(reply, on_reasoning)
             for text in reply:

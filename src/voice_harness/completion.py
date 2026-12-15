@@ -15,6 +15,7 @@ DEFAULT_SYSTEM = "Keep replies brief and natural for a voice conversation. Use p
 PROMPT_LIMIT = 16_384
 GENERATION_TIMEOUT = 180
 MAX_PROMPT_CHARS = 512 * 1024
+MAX_OUTPUT_TOKENS = 1_048_576
 MAX_GENERATION_SECONDS = 3600
 COMPLETION_OVERHEAD_SECONDS = 160
 
@@ -45,7 +46,7 @@ class GenerationSettings:
             value = getattr(self, name)
             if type(value) not in (int, float) or not low <= value <= high:
                 raise VoiceError(f"Invalid generation setting: {name}.")
-        for name, low, high in (("max_tokens", 1, 4096), ("top_k", 0, 512),
+        for name, low, high in (("max_tokens", 0, MAX_OUTPUT_TOKENS), ("top_k", 0, 512),
                                 ("seed", -1, 2_147_483_647), ("thinking_limit", -1, 4096),
                                 ("prompt_limit", 1, MAX_PROMPT_CHARS),
                                 ("timeout_seconds", 1, MAX_GENERATION_SECONDS)):
@@ -141,16 +142,25 @@ def generate(endpoint, model, request, stop, report=lambda *_: None, *, zero_thi
     loopback_endpoint(endpoint)
     settings = request.generation
     profile = LlmProfile(name="Completion", endpoint=endpoint, model=model, stream=settings.stream,
-                         temperature=settings.temperature, max_tokens=settings.max_tokens,
+                         temperature=settings.temperature,
                          system_prompt=request.system, credential="").validate(system_limit=SYSTEM_LIMIT)
     start, first, saw_thinking = monotonic(), None, False
 
     def with_budget(_manager, url, _key, payload, stopped, **_options):
+        output_tokens = settings.max_tokens
+        if output_tokens:
+            payload["max_tokens"] = output_tokens
+        else:
+            payload.pop("max_tokens")
         counts = context_budget(url, payload, stopped)
         if stopped.is_set():
             return
-        report("budget", counts.display(settings.max_tokens) if counts else "Token budget unavailable for this endpoint.")
-        if counts is not None and counts.prompt is not None and counts.prompt + settings.max_tokens > counts.context:
+        if not output_tokens and counts is not None and counts.prompt is not None:
+            remaining = counts.context - counts.prompt
+            output_tokens = payload["max_tokens"] = max(0, remaining)
+        report("budget", counts.display(output_tokens) if counts else "Token budget unavailable for this endpoint.")
+        if (counts is not None and counts.prompt is not None
+                and (counts.prompt >= counts.context or counts.prompt + output_tokens > counts.context)):
             raise VoiceError("This request exceeds the context. Shorten the prompt or lower max output tokens.")
         yield from packets("POST", url, payload, stopped, monotonic() + settings.timeout_seconds)
 
@@ -165,7 +175,7 @@ def generate(endpoint, model, request, stop, report=lambda *_: None, *, zero_thi
         report("thinking", text)
 
     client = ChatClient(profile, "", post=with_budget, history_chars=settings.history_chars, sampling=settings.sampling(
-        zero_thinking_budget=zero_thinking_budget))
+        zero_thinking_budget=zero_thinking_budget), limit_stream_wire=False)
     client.history.extend(request.history)
     pieces = []
     for event in client.send(TurnRequest(request.prompt, on_first_text=received_first), stop,
