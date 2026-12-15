@@ -36,7 +36,7 @@ require separate setup.
 
 Start with the [workflow index](docs/README.md), [vision](docs/vision.md)
 and [design principles](docs/principles.md). The [published guide](https://abhuva.github.io/ccc/)
-targets the planned repository cutover. Use the checkout links until then.
+covers setup, daily workflows and troubleshooting.
 
 ## Develop
 
