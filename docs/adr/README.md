@@ -1,6 +1,6 @@
 ---
 kind: index
-scope: voice-harness
+scope: ccc
 status: current
 reviewed: 2026-12-15
 ---

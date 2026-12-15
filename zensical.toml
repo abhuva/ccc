@@ -1,14 +1,16 @@
 [project]
-site_name = "Voice Harness"
-site_description = "Windows setup, the Monitor workspace, voice calls, coding sessions, and architecture decisions."
-site_url = "https://abhuva.github.io/voice-harness/"
-repo_url = "https://github.com/abhuva/voice-harness"
-repo_name = "abhuva/voice-harness"
+site_name = "Chaos Control Center"
+site_description = "Personal workflows in CCC Monitor, headless capabilities and execution on approved machines."
+site_url = "https://abhuva.github.io/ccc/"
+repo_url = "https://github.com/abhuva/ccc"
+repo_name = "abhuva/ccc"
 docs_dir = "docs"
 site_dir = "site"
 dev_addr = "127.0.0.1:8767"
 nav = [
     { "Overview" = "README.md" },
+    { "Vision" = "vision.md" },
+    { "Principles" = "principles.md" },
     { "Setup and operation" = "operations.md" },
     { "Bases compatibility" = "bases-parity.md" },
     { "Hannah tools and reports" = "hannah-tools.md" },

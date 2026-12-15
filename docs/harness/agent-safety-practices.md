@@ -1,6 +1,6 @@
 ---
 title: Safety practices for unattended agents
-description: Lydia Hallie's Claude Code safety practices and their application to Voice Harness.
+description: Lydia Hallie's Claude Code safety practices and their application to CCC.
 kind: assessment
 scope: harness
 status: proposal
@@ -48,7 +48,9 @@ repository describes the underlying process isolation.
 [Hooks](https://code.claude.com/docs/en/hooks#taskcompleted) ·
 [Sandbox Runtime](https://github.com/anthropics/sandbox-runtime)
 
-## How Voice Harness compares
+## How CCC compares
+
+<a id="how-voice-harness-compares"></a>
 
 The WSL2 pilot covers its specific environment. Native Windows enforcement
 and live Office PC deployment require evidence from those paths.

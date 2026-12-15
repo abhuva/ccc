@@ -179,7 +179,7 @@ repositories cover independent staging, cleanup safeguards and history.
 Run the pilot as a non-root user in a disposable WSL2 Linux distribution
 with Python 3.11 or newer, Git, Docker with Buildx, and an Enclave build
 that supports read-only worktree metadata. In that environment, run
-`python3 scripts/check-codex-enclave.py` from the Voice Harness checkout.
+`python3 scripts/check-codex-enclave.py` from the CCC checkout.
 The first execution may build Enclave's Codex image. [Enclave installation](https://enclave.eclipse.dev/docs/getting-started/)
 
 The script creates a synthetic repository, two linked worktrees, and a

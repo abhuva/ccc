@@ -9,6 +9,29 @@ reviewed: 2026-12-15
 
 # Architecture diagrams
 
+## Local indexing and remote OCR
+
+The current workspace service owns both jobs. Monitor submits commands,
+requests cancellation and can reattach to status. Closing a panel leaves
+the service running.
+
+```mermaid
+flowchart LR
+    M["Monitor"] -->|Start or Stop| S["Workspace service"]
+    S -->|Progress and outcome| M
+    S -->|Commit ID| G["Local Code Graph worker"]
+    G -->|Derived snapshot| S
+    S -->|SSH job, relative path and digest| O["Office PC OCR"]
+    N["Approved synced folder"] -->|Verified copy| O
+    O -->|Progress and exports| S
+```
+
+[Code Graph](../operations.md#code-graph) reads committed files and accepts
+cancellation until publication. Git retains the source. For [Office OCR](../operations.md#run-ocr-on-office-pc)
+the initiating checkout keeps the claim and exports. Office PC checks
+the synced input and resources. Losing the SSH channel ends remote work.
+Reopen the panel to inspect the outcome before requesting new work.
+
 ## Voice workflow
 
 The harness admits and tracks work. The call owns turn order. Speech and audio

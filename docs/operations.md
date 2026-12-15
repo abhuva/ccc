@@ -1,6 +1,6 @@
 ---
 kind: guide
-scope: windows-voice
+scope: windows
 status: current
 reviewed: 2026-12-15
 ---
@@ -9,8 +9,11 @@ reviewed: 2026-12-15
 
 ## Upgrade and verification
 
-For a first installation, start with [Monitor](#monitor) and the
-[Windows speech bundle](#windows-bundle).
+Open [CCC Monitor](#monitor) on Windows for file browsing, local Code Graph
+indexing or independent Codex sessions. Add the [speech bundle](#windows-bundle)
+when you need the voice host. Existing paths, registered project names,
+scheduled tasks, package commands and receiver identities stay in place.
+Keep using the same settings root. A new launcher needs no data migration.
 
 Before upgrading, finish active conversions, stop the host and close editors
 and inbox runners on the checkout. Older versions use different file locks.
@@ -420,7 +423,7 @@ dependencies in the Monitor runtime.
 
 With the Python package installed, `voice-harness-bases` exposes the same
 query engine. It also runs as `python -m voice_harness.bases_cli` in an
-environment that can import Voice Harness, PyYAML, and regex.
+environment that can import `voice_harness`, PyYAML, and regex.
 
 ```powershell
 voice-harness-bases status
@@ -527,7 +530,7 @@ separately. **Compare** reports Python file changes, added and removed local
 imports, and new findings against another indexed commit.
 
 For standalone indexing, run either command at the repository root with
-Voice Harness installed. The second also runs the architecture check used in CI.
+CCC installed. The second also runs the architecture check used in CI.
 
 ```powershell
 python -m voice_harness.code_graph HEAD
@@ -717,14 +720,14 @@ Memory writes are staged for approval in the dedicated Hermes profile.
 For a separately configured profile, select an approved provider and tools.
 Enable the [Hermes API server][hermes-api] with
 `API_SERVER_ENABLED=true`, bind it to `127.0.0.1`, set `API_SERVER_KEY` in its
-local environment, and start that profile's gateway. In the Voice Harness local
+local environment, and start that profile's gateway. In the CCC local
 `.env`, set `HERMES_API_KEY` to the same value. When the launcher profile is
 present, use a different loopback port for the separate profile. Save that
 origin in **Hermes → Hermes Settings**, then choose **Test connection**. **Send**
 authorizes the run and the use of its supplied chat context by the configured
 Hermes profile.
 
-Voice Harness saves prompts, replies, and run receipts in the ignored
+CCC saves prompts, replies, and run receipts in the ignored
 `var/hermes-chat.json` file. A private `var/hermes-run-receipt.json` records
 the current run ID or a rejection so the host can recover if the transcript
 save fails. The host retries saving a rejection locally without sending the
@@ -734,7 +737,7 @@ One submission can be pending at a time. Closing Monitor leaves the host
 tracking the run. Reopen **Hermes Chat** to see it, use **Check run** to refresh
 its status, or **Stop run** to request cancellation.
 If the run ID or outcome is unavailable, check Hermes before acknowledging the
-uncertain result. Voice Harness keeps the original prompt in history.
+uncertain result. CCC keeps the original prompt in history.
 
 The offline Hermes fixture covers connection checks, tool events, plain-text
 replies, history continuation, and cancellation after window restart. Live
@@ -754,7 +757,7 @@ of the voice host and stays up when Monitor closes.
 ### Start a Codex session
 
 1. Open **Codex → New Codex panel**. On **This machine**, use **Browse folders…**
-   to choose a project. The picker starts at the Voice Harness repository root.
+   to choose a project. The picker starts at the CCC repository root.
    On **Office PC**, select a registered project. Sessions in the same folder
    share edits. Choose an [isolated task](#codex-tasks-in-isolated-worktrees)
    for an independent checkout.
@@ -867,7 +870,7 @@ share Git history and retain the session's configured Codex access mode.
 Open **Codex → Session Manager**. It starts on **This machine**. Choose a
 configured Office PC to browse and reopen sessions on that host. Favorites,
 completion, archive, deletion, and worktree maintenance are available on
-**This machine** for sessions created through its local Voice Harness service.
+**This machine** for sessions created through its local CCC service.
 With a customized sidebar, open **Session Manager** from the new Codex panel
 or add its shortcut from **Navigation**.
 
@@ -877,7 +880,7 @@ or add its shortcut from **Navigation**.
   already in the workspace or opens a new one.
 - **Mark done** records that you have finished reviewing the task. Sending a
   turn marks it open again. Use **Archive** to move a conversation into the
-  **Archived** filter in Voice Harness, where you can open its history or
+  **Archived** filter in CCC, where you can open its history or
   **Restore** it.
 - **Delete conversation** asks for confirmation before permanently deleting
   the Codex transcript and any spawned threads. It requires a Codex App Server
@@ -904,7 +907,7 @@ or add its shortcut from **Navigation**.
 
 ### Run Codex on Office PC
 
-Use compatible Voice Harness checkouts on the laptop and Office PC. On Office
+Use compatible CCC checkouts on the laptop and Office PC. On Office
 PC, create `var/codex-service.json` with the project folders to offer remotely.
 The names appear in Monitor's project selector. Codex reads and edits the
 Office PC checkout, so check out the desired branch there.
@@ -1033,7 +1036,7 @@ the handset's recovery and replay behavior.
   using their timestamps. Text-only recognizers use the audio in the chunk.
   The mic keeps listening while recognition catches up and checks the end of
   the turn. Push-to-talk finishes on release.
-- On desktop and phone, Voice Harness limits each Kindroid voice message to
+- On desktop and phone, CCC limits each Kindroid voice message to
   [3,800 UTF-8 bytes](adr/078-bound-kindroid-dictation.md). A beep warns when
   about five seconds remain at your recent pace. At the limit the host sends
   the captured text once, ending at a word boundary when possible. Pause
@@ -1099,7 +1102,7 @@ already warm recognizer. Saving dynamic mode starts a countdown for a cached
 recognizer that has no deadline. **Speech needed to interrupt** sets the minimum
 duration of sustained speech during a reply.
 
-A call can start when Voice Harness is idle, even if a previous call measured
+A call can start when CCC is idle, even if a previous call measured
 a larger working set than the currently available RAM. The harness still checks
 estimates when it would run work concurrently.
 
@@ -1273,7 +1276,7 @@ shows whether a reachable worker advertises a model and whether this caller
 has approval. If the worker is missing from the destination list, add
 `"completion"` to that worker's `capabilities` in the caller's private
 `var/node-peers.json`, or add the grant in `var/node-capabilities.json` using
-`{"<enrolled-worker-uuid>": ["completion"]}`. Then reopen Voice Harness.
+`{"<enrolled-worker-uuid>": ["completion"]}`. Then reopen CCC.
 The additional grants file uses existing worker IDs and contains no credentials.
 Managed inference ports stay on loopback. Model work travels through the
 authenticated Tailnet worker. See [worker enrollment](#enroll-a-worker-on-the-tailnet).
@@ -1467,7 +1470,8 @@ completions URL and type its model ID into **Model**.
 
 ## Monitor
 
-Double-click **Start Voice Harness.bat** or **Start Monitor.bat**,
+Double-click **Start CCC.bat** (legacy shortcuts **Start Monitor.bat** and
+**Start Voice Harness.bat** also work),
 or run `.\scripts\start.ps1 -Monitor`. The Trellis workspace opens in its own
 Windows window using embedded Qt WebEngine and connects to the running host
 under the same Windows account. When the Monitor runtime is missing or its
@@ -1481,7 +1485,7 @@ when Bases needs it. The Monitor window uses the linked checkout's code and
 the selected state root. For an installed
 Python package, install `voice-harness[monitor]` and run
 `voice-harness-monitor --root <installation>` from that environment.
-To start the headless host, open `Start Monitor.bat` and click the red
+To start the headless host, open `Start CCC.bat` and click the red
 **Stopped** status in the top bar. The status shows **Starting…** until
 Monitor connects. The green **Connected** status means Monitor can reach the
 local harness. Click it and choose **Yes** to request graceful shutdown of a
@@ -1624,7 +1628,7 @@ all workspaces in this Monitor installation and saved in
 ### Processes
 
 Open **Monitor → Processes** in the sidebar, or use **Open Navigation** and
-search for **Processes**. The panel samples Voice Harness processes on this
+search for **Processes**. The panel samples CCC processes on this
 machine while visible. Expand a service to see its child processes, PIDs, and
 start times. Click **CPU**, **RAM**, or **Attributed VRAM** to sort groups.
 
@@ -1718,7 +1722,7 @@ The original license files are in
 `src/voice_harness/workspace_web/vendor/`.
 [Trellis project](https://github.com/DanFessler/trellis) · [License terms](https://github.com/DanFessler/trellis/blob/main/LICENSE.md)
 
-Voice Harness uses Trellis under its personal, non-commercial terms. The
+CCC uses Trellis under its personal, non-commercial terms. The
 non-commercial license requires explicit licensing for use at companies with
 more than one employee or developer. The commercial license uses organization
 members for its tier threshold, while the license summary refers to developers.
@@ -1787,7 +1791,7 @@ completion**, then click **Save routing**.
 
 | Choice | Behavior |
 |---|---|
-| **This machine** | Use the host running Voice Harness. |
+| **This machine** | Use the host running CCC. |
 | A named worker | Use that worker for the selected model and device. An unreachable, busy, or incompatible worker reports a blocker. |
 | **Automatic** | Select an approved compatible node with capacity. Prefer a warm model, then compare available memory and measured probe latency. |
 
@@ -1875,7 +1879,7 @@ caller address that reserved the job.
 
 Copy the worker's ID from its local `var/node-id`. In the call host's ignored
 `var/node-peers.json`, register the ID, display name, private URL, shared key,
-and capabilities the node may receive. Reopen Voice Harness to load enrollment.
+and capabilities the node may receive. Reopen CCC to load enrollment.
 Routing chooses only from those registrations and the current machine.
 Tailscale encrypts the connection, and the worker checks both the caller and
 the key. [Tailscale encryption](https://tailscale.com/docs/concepts/tailscale-encryption)
@@ -1908,7 +1912,9 @@ An earlier **Office only** preference maps to an approved worker named
 **Office PC** if it is registered. Use **Routing** to review the migrated
 choice or assign a different worker.
 
-## Hannah tools in Voice Harness
+## Hannah tools in CCC
+
+<a id="hannah-tools-in-voice-harness"></a>
 
 For typed and spoken API turns, see [local tool routing and optional reports](hannah-tools.md).
 Open [Chat → Kin Tell](hannah-tools.md#manage-reports-in-monitor) to edit
@@ -2244,13 +2250,13 @@ during an approved disposable conversation.
 ### Connect the phone to the tailnet
 
 1. Put the voice host and phone on your Tailscale network. Keep the host awake
-   with Voice Harness running while using the phone.
+   with CCC running while using the phone.
 2. Install the optional runtime once from the repository with
    `.\scripts\setup-phone.ps1`. This uses uv and CPython 3.13.
 3. In an administrator PowerShell window, run `tailscale serve 8768`.
    Leave it running and copy the private HTTPS address it prints.
    [Tailscale Serve](https://tailscale.com/docs/features/tailscale-serve)
-4. Restart Voice Harness from a regular PowerShell window with
+4. Restart CCC from a regular PowerShell window with
    `.\scripts\start.ps1 -Phone -PhoneOrigin 'https://your-host.your-tailnet.ts.net'`.
    Copy the **Phone link** shown in Monitor's **Settings**. Both phone clients
    use the signed-in Tailscale user with access to that Serve address.

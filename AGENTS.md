@@ -1,10 +1,24 @@
-# Voice Harness agent guide
+# Chaos Control Center agent guide
 
 Read [README.md](README.md), then [docs/README.md](docs/README.md), the relevant
 decision record, and the source and tests before changing the workflow. Start with
 `git status --short`. Preserve user-owned changes and keep each task scoped.
 
 **Important** — Use CodeRabbit only when the user explicitly requests it.
+
+## Scope and direction
+
+Apply [ADR-082](docs/adr/082-personal-computing-environment.md) to every
+workflow. Read the [vision](docs/vision.md) and [principles](docs/principles.md).
+Start with an operator outcome and the smallest independently testable
+change that delivers it. Windows is primary today. Linux is the future
+target. A platform rewrite, service migration or new permission needs its
+own explicit scope. Preserve installed identifiers and project roots.
+
+Keep knowledge portable. Preserve Markdown, YAML, unknown fields, formatting
+and relative links. Test rebuilds against disposable files. Keep claims,
+approvals and receipts transactional. Distinguish derived data from records
+needed for recovery.
 
 ## Architecture
 
@@ -13,8 +27,14 @@ Use the [Harness design](docs/harness/README.md) as the design target and the
 simple, with separate responsibilities and small contracts. Treat the
 [stack proposal](docs/harness/stack.md) as input to future decisions.
 
-- Develop the voice call on Windows first. Define future platform support by
-  equivalent operator behavior and contracts for devices, models, and providers.
+- Design headless modules with explicit inputs, outputs, effects and costs.
+  A frontend submits commands and reconnects to the responsible service.
+  Test detachment, interruption and delayed results for the same work ID.
+  For distributed work verify the approved destination, capability, grants
+  and available capacity there. Treat an unconfirmed stop as unresolved.
+- Define platform support by equivalent operator behavior and contracts
+  for devices, models and providers. Measure idle and active costs, keep
+  optional assets on demand and release them at safe boundaries.
 - Give each capability a small contract. Keep Qt in the desktop and network adapters,
   Windows device and process code at the platform boundary, and call order in the
   workflow. Create new processes or interfaces when they serve isolation or replacement.

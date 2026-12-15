@@ -9,6 +9,21 @@ reviewed: 2026-12-15
 
 # Implementation review
 
+## Current boundaries and target
+
+[ADR-082](../adr/082-personal-computing-environment.md) defines five
+responsibilities. Today the harness still reserves resources around call
+phases. Headless modules and orchestration share processes where practical.
+The frontend reconnects to several independent owners. Distributed work
+uses separate protocols for routed models, SSH imports and agent sessions.
+
+For example, the workspace service owns [local indexing and remote OCR](diagrams.md#local-indexing-and-remote-ocr).
+The host launcher still requires the speech runtime. Independent startup
+of arbitrary workflows without speech assets remains a target. Verify
+that separately, along with resource contention, interrupted transfers
+and equivalent outcomes on each new platform. The [stack proposal](stack.md)
+does not establish installed support.
+
 Monitor presents the voice host's commands and snapshots in Trellis. Desktop
 and phone work share call commands, a foreground slot, and a host-owned
 session database. The local Codex service has its own lifecycle, and Office

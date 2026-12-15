@@ -1,6 +1,6 @@
 ---
 title: Safety and verification roadmap
-description: Recommended implementation order and acceptance criteria for Voice Harness.
+description: Recommended implementation order and acceptance criteria for CCC.
 kind: plan
 scope: harness
 status: proposal

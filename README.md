@@ -1,35 +1,42 @@
-# Voice Harness
+# Chaos Control Center
 
-[Read the Voice Harness documentation](https://abhuva.github.io/voice-harness/)
+Chaos Control Center (CCC) is a personal computing environment built around
+a standalone harness, headless modules, workflow orchestration and
+replaceable frontends.
 
-A Windows harness for saved text and voice conversations, with a Trellis workspace
-for operation and monitoring. The voice host and Codex session service run
-independently of Monitor. Approved Tailnet workers can run speech recognition,
-synthesis, JevOS scoring, and local text completion.
+CCC combines capabilities into workflows and runs eligible work locally or
+on approved machines across a private network. Placement depends on
+available resources, permissions and the needs of each workflow.
 
-## Start on Windows
+Development follows the gradual migration of everyday work, with an
+emphasis on interoperability, efficient use of hardware, local control
+and portable data. Windows is the primary development platform today.
+Linux is the intended future primary platform.
 
-1. Open **Start Voice Harness.bat** or **Start Monitor.bat**. When the Monitor
-   runtime is missing, the launcher sets it up with `uv`.
-   [Monitor setup](docs/operations.md#monitor)
-2. To run the voice host, install the speech bundle under `var` or the sibling
-   `kindroid/var`. Use `-Assets` on `scripts/start.ps1` to select another
-   bundle. For voice and chat, click the red **Stopped** status in the top bar.
-   The green **Connected** status opens the shutdown confirmation for a
-   headless host. [Monitor controls](docs/operations.md#monitor)
-3. Use **Chat → Profile** to open or create a conversation and **Chat → Kindroid Hannah**
-   to send a message or start a call. Desktop text, desktop voice, and phone
-   calls can continue the same session. [Sessions and profiles](docs/operations.md#reply-profiles) · [Android app](docs/operations.md#use-kindroid-hannah-on-android) · [Browser phone calls](docs/operations.md#browser-phone-calls)
+## Open CCC Monitor on Windows
 
-## In Monitor
+Double-click **Start CCC.bat**. Install `uv` on PATH for first-run setup.
+**Start Monitor.bat** and **Start Voice Harness.bat** still work. You can
+also run `.\scripts\start.ps1 -Monitor`. [Setup and troubleshooting](docs/operations.md#monitor)
 
-Use **Open Navigation** to find panels, including ones missing from a
-custom sidebar. The [documentation map](docs/README.md) groups workflows by task.
+With the voice host stopped, use **Open Navigation** to browse
+[files](docs/operations.md#file-explorer), explore a
+[committed code graph](docs/operations.md#code-graph), or open a
+[Codex session](docs/operations.md#codex-sessions) with its own service.
+Save a [workspace](docs/operations.md#named-workspaces) to keep related panels together.
 
-- [Workspaces](docs/operations.md#named-workspaces) · [File Explorer](docs/operations.md#file-explorer) · [Bases](docs/operations.md#bases) · [OCR](docs/operations.md#ocr-a-pdf-or-image) · [Supernote](docs/operations.md#import-a-supernote-notebook)
-- [Hannah tools and Kin Tell](docs/hannah-tools.md) · [Personal tasks](docs/operations.md#hannah-tasks) · [Phone alarms](docs/hannah-alarms.md)
-- [Project planning](docs/operations.md#task-planning) · [Code Graph](docs/operations.md#code-graph) · [Codex](docs/operations.md#codex-sessions) · [Hermes](docs/operations.md#hermes-chat)
-- [Voice settings](docs/operations.md#tts-and-voice-cloning) · [Text completion](docs/operations.md#text-completion) · [Model routing](docs/operations.md#model-routing) · [Diagnostics](docs/operations.md#nodes-and-activity)
+For chat and calls, install the [speech bundle](docs/operations.md#windows-bundle)
+under `var` or the sibling `kindroid/var`. Pass `-Assets` to `scripts/start.ps1`
+for another location. Click **Stopped** to start the host, select a session
+in **Chat → Profile**, then open **Chat → Kindroid Hannah**.
+[Phone access](docs/operations.md#phone-calls) and [worker routing](docs/operations.md#model-routing)
+require separate setup.
+
+## Documentation
+
+Start with the [workflow index](docs/README.md), [vision](docs/vision.md)
+and [design principles](docs/principles.md). The [published guide](https://abhuva.github.io/ccc/)
+targets the planned repository cutover. Use the checkout links until then.
 
 ## Develop
 
@@ -51,3 +58,16 @@ py -3.13 -m venv var/docs-venv
 Run `zensical serve` from that environment for a local preview at
 `http://127.0.0.1:8767/`. The GitHub Actions workflow builds and deploys the
 site on pushes to `main`.
+
+## Licensing and repository policy
+
+See the [license map](LICENSE) and [third-party inventory](THIRD_PARTY.md).
+Original software and documentation have separate terms under
+[MPL 2.0](LICENSES/MPL-2.0.txt) and [CC BY-SA 4.0](LICENSES/CC-BY-SA-4.0.txt).
+The bundled Trellis workspace has additional restrictions. Distribution
+of the combined frontend remains under review.
+
+I maintain CCC for my own hardware and workflows. You are welcome to
+clone, fork, modify and use it under the applicable licenses. I do not
+accept issues, pull requests or feature requests. I offer no support,
+compatibility guarantees or release schedule.

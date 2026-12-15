@@ -4,12 +4,14 @@ description: Design and responsibility boundaries for the local harness and its 
 kind: design
 scope: harness
 status: target
-reviewed: 2026-12-02
+reviewed: 2026-12-15
 ---
 
 # Harness design
 
-Voice Harness is a local runtime for independent modules. The Windows voice call is
+The [CCC vision](../vision.md) and [principles](../principles.md) guide this
+target. See the [implementation review](review.md) for present limits.
+CCC combines independent headless modules. The Windows voice call is
 its first workflow. The design should let a conversation continue while another
 worker takes longer, then use that worker's result after the originating turn.
 The same contracts should support a future Linux workstation.
@@ -23,11 +25,15 @@ what the operator can do and by the contracts modules provide.
 
 | Responsibility | Owns |
 |---|---|
-| Modules | Scoped capabilities and their declared inputs, outputs, side effects, data needs, and expected resources. Workers perform work. Decision models can publish findings or propose follow-up work within their scope. |
+| Headless modules | Scoped capabilities and their declared inputs, outputs, side effects, data needs, and expected resources. Workers perform work. Decision models can publish findings or propose follow-up work within their scope. |
 | Orchestrators | The state and decisions of a workflow. A call orchestrator owns a call, advances its turns, and decides when audio plays or a delayed result belongs in the conversation. |
 | Harness | Event delivery, work claims, cancellation, resource allocation, and enforcement of operator policies. |
-| Operator interfaces | Submit explicit commands and present state and outcomes. The application accepts the same commands from desktop and headless clients. |
-| Shared data | Versioned inputs and results, with permissions and provenance. Results can outlive the worker and workflow that produced them. |
+| Frontends | Submit explicit commands and present state and outcomes. The application accepts the same commands from desktop and headless clients. |
+| Distributed execution | Route eligible work through approved adapters. Verify permissions, inputs and capacity at the destination. |
+
+Keep shared inputs and results versioned with permissions and provenance.
+Results can outlive their producer. See [local indexing and remote OCR](diagrams.md#local-indexing-and-remote-ocr)
+for examples of ownership across a disconnect.
 
 A decision model informs an orchestrator. The orchestrator decides which
 workflow step to take, and the harness enforces the authority it requires.

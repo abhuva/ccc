@@ -2,7 +2,7 @@
 title: Hannah tools and reports
 description: Route Kindroid action requests through the voice host and optionally publish temporary observations.
 kind: guide
-scope: voice-harness
+scope: ccc
 status: current
 reviewed: 2026-12-13
 ---

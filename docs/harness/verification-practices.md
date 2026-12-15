@@ -1,5 +1,5 @@
 ---
-title: Verification practices for Voice Harness
+title: Verification practices for CCC
 description: Lauren Tan's verification techniques and how they apply to the harness.
 kind: assessment
 scope: harness
@@ -7,7 +7,9 @@ status: proposal
 reviewed: 2026-12-15
 ---
 
-# Verification practices for Voice Harness
+# Verification practices for CCC
+
+<a id="verification-practices-for-voice-harness"></a>
 
 Lauren Tan's *All Code Is Slop (Except Mine)* describes how the Grok Bot team
 makes coding-agent work easier to trust. Repeated mistakes become API
@@ -41,7 +43,7 @@ Tap compare compares responses from old and new implementations given the
 same requests. Shadowing mirrors traffic to a candidate while the active
 version still serves users. Teeing can duplicate traffic to an instrumented
 instance for diagnosis. Soak tests look for degradation over sustained load.
-For Voice Harness, a local comparison can feed the same synthetic PCM or
+For CCC, a local comparison can feed the same synthetic PCM or
 fixture request to two adapters and compare contract outcomes. Provider
 delivery uses a single authorized path.
 [Testing in Production, the Safe Way](https://copyconstruct.medium.com/testing-in-production-the-safe-way-18ca102d0ef1)
@@ -57,7 +59,9 @@ delivery uses a single authorized path.
 | Bombadil | Antithesis's property-based UI test tool explores action sequences and checks invariants. The team used it to find UI bugs. | [11:34 demo](https://www.youtube.com/watch?v=O_zcc6Xl12g&t=694s) · [Bombadil](https://github.com/antithesishq/bombadil) |
 | Grok Bot and Cursor Projects | The release routine triggers app exploration and coordinates fixes through PRs. Tan illustrates the workflow with its release report. | [16:18 demo](https://www.youtube.com/watch?v=O_zcc6Xl12g&t=978s) |
 
-## How Voice Harness compares
+## How CCC compares
+
+<a id="how-voice-harness-compares"></a>
 
 The **Harness contracts** workflow runs headless checks on Windows and
 Linux, a Windows offline suite with native Monitor groups, and an Android

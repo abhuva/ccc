@@ -1,6 +1,6 @@
 ---
 name: verify-codex-session
-description: Verify Voice Harness Codex session reconnects, interrupted turns, and isolated Git worktree behavior in Monitor. Use when changing or diagnosing the Codex panel, session service, or worktree lifecycle.
+description: Verify CCC Codex session reconnects, interrupted turns, and isolated Git worktree behavior in Monitor. Use when changing or diagnosing the Codex panel, session service, or worktree lifecycle.
 ---
 
 # Verify Codex sessions

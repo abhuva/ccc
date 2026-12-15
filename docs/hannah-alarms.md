@@ -2,7 +2,7 @@
 title: Hannah Alarms
 description: Set and manage one-time alarms on an Android phone from Kindroid.
 kind: guide
-scope: voice-harness
+scope: ccc
 status: current
 reviewed: 2026-12-11
 ---
@@ -62,7 +62,7 @@ has yet to confirm the change. Check the phone list before repeating a change.
 
 ## Android
 
-Build the **Hannah Alarms** APK from the Voice Harness checkout with JDK 17 and
+Build the **Hannah Alarms** APK from the CCC checkout with JDK 17 and
 Android SDK platform 36. It installs alongside the voice-call app.
 
     .\android\gradlew.bat -p android :alarms:assembleDebug :alarms:lintDebug

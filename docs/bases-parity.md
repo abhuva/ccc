@@ -1,7 +1,7 @@
 ---
 title: Bases compatibility
 kind: reference
-scope: voice-harness
+scope: ccc
 status: current
 reviewed: 2026-12-15
 ---
@@ -12,7 +12,7 @@ An approved folder acts as the vault. Monitor and the headless reader use
 the same index and query engine. See [Bases](operations.md#bases) for setup,
 editing controls and CLI examples.
 
-| Feature | Voice Harness behavior | Limits |
+| Feature | CCC behavior | Limits |
 |---|---|---|
 | Files and embeds | Create and edit YAML `.base` files. Open saved views by name or embed them in Markdown and Canvas previews. Inline `base` blocks use the host file for `this`. | Canvas preview displays content only. Use a Canvas editor to arrange nodes. |
 | Queries | Apply global and view filters, formulas, link lookups, search, manual groups and custom summaries. | Supported attachments appear alongside notes. Filter with `file.ext == "md"` for notes only. Expression work and result sizes are bounded. |
