@@ -24,7 +24,7 @@ REMOTE_PORT = 18774
 BODY_LIMIT = 64 * 1024
 FRAME_LIMIT = 16 * 1024 * 1024
 KEY = re.compile(r"[A-Za-z0-9_-]{43,128}")
-SESSION_ROUTE = re.compile(r"/v1/sessions/([0-9a-f]{32})/(events|location|send|send-media|stop|approve|task-result)")
+SESSION_ROUTE = re.compile(r"/v1/sessions/([0-9a-f]{32})/(events|location|send|send-media|steer|answer|stop|approve|task-result)")
 MANAGER_ROUTE = re.compile(r"/v1/manager/([0-9a-f]{32})/(worktree|folder|settings|remove|delete)")
 LOCAL_PROOF = "/v1/local-proof"
 NONCE = re.compile(r"[0-9a-f]{64}")
@@ -230,6 +230,10 @@ class CodexHandler(BaseHTTPRequestHandler):
                         session.send(data, media=media)
                     elif match[2] == "stop":
                         session.stop(data)
+                    elif match[2] == "steer":
+                        session.steer(data)
+                    elif match[2] == "answer":
+                        session.answer(data)
                     else:
                         session.approve(data)
                     return self.json(202, {"accepted": True})

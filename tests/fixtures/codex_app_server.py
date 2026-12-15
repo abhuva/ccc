@@ -161,6 +161,20 @@ for line in sys.stdin:
              params={"threadId": thread, "turnId": turn["id"], "itemId": "tool", "command": "fixture command",
                      "availableDecisions": ["accept", "decline"]})
         result = {"turn": turn}
+    elif method == "turn/steer":
+        assert params == {"threadId": thread, "expectedTurnId": turn["id"],
+                          "input": [{"type": "text", "text": "Ask me"}]}
+        emit(id="question", method="item/tool/requestUserInput",
+             params={"threadId": thread, "turnId": turn["id"], "itemId": "ask",
+                     "questions": [{"id": "choice", "question": "Keep <b>both</b>?", "isOther": False,
+                                    "options": [{"label": "Yes", "description": "Keep both files"},
+                                                {"label": "No", "description": "Skip"}]},
+                                   {"id": "note", "question": "What else?", "options": None}]})
+        result = {"turnId": turn["id"]}
+    elif ident == "question":
+        assert request["result"] == {"answers": {"choice": {"answers": ["Yes"]}, "note": {"answers": ["Done"]}}}
+        notify("serverRequest/resolved", requestId=ident)
+        continue
     elif method == "turn/interrupt":
         assert params == {"threadId": thread, "turnId": turn["id"]}
         complete("interrupted")

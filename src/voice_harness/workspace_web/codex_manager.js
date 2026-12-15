@@ -21,6 +21,7 @@ function sessionStatus(session) {
   if (session.deleted) return "Conversation deleted";
   if (session.maintaining) return "Maintenance in progress";
   if (session.deletionPending) return "Deletion pending";
+  if (session.waitingForInput) return "Waiting for input";
   if (session.waiting) return "Waiting for approval";
   if (session.active) return "Running";
   if (session.worktree?.removed) return "Worktree removed";
