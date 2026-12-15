@@ -2285,6 +2285,15 @@ from the repository root.
 ```
 
 Install `android/app/build/outputs/apk/debug/app-debug.apk` on the phone.
+Hosts that check session revisions require **Hannah 1.3.0 or later** for
+new calls and typed sends. Finish calls before upgrading either side.
+Use the same signing key and install over the existing app (`adb install -r`
+with the APK path) to keep the host address and pending sends.
+If Android rejects the signature, stop and rebuild with the original key.
+Reopen the session before sending. For a pending draft from an older version,
+check the shared conversation and receipt before resolving it or sending again.
+Reload any open browser phone pages to pick up the matching client.
+
 With the phone connected to Tailscale, open **Kindroid Hannah**, tap **Host**,
 and paste the **Phone link** from the machine that runs the voice host. On the
 Office PC deployment, use its private Tailscale Serve address. Hannah saves that
@@ -2314,9 +2323,8 @@ the task normally.
 - Use the Android volume buttons to adjust calls and replay. In **Audio**,
   enable **Use phone speaker** for loudspeaker playback, or let Android select
   the device. Hannah remembers the speaker setting and applies changes during
-  playback. Update the voice host to remove the handset gain from both live
-  calls and replay. Earlier Android builds can use the updated host.
-- End the call to type or tap **Play last reply**. Android 1.2 and newer can
+  playback. The host applies no extra handset gain to calls or replay.
+- End the call to type or tap **Play last reply**. Hannah can
   replay original audio sent to a handset during a recent call, including a
   browser call using **Laptop’s selected session**, when both clients use the
   same Tailscale login. The host keeps recent clips in memory by login and
