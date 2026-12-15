@@ -13,6 +13,7 @@ from .contracts import VoiceError
 _SLUG = re.compile(r"[a-z][a-z0-9-]{0,31}")
 _COLOR = re.compile(r"#[a-fA-F0-9]{6}")
 _LIMIT = 64 * 1024
+HANDHELD_ZOOM = (100, 125, 150)
 
 
 def _slug(value):
@@ -43,13 +44,15 @@ class WorkspacePreferences:
                 raise ValueError
             settings = json.loads(data)
             if (not isinstance(settings, dict)
-                    or settings.keys() - {"theme", "zoom", "navigationSplit", "minimap"} != {"quick", "colors"}):
+                    or settings.keys() - {"theme", "zoom", "navigationSplit", "minimap", "handheldZoom"}
+                    != {"quick", "colors"}):
                 raise ValueError
             settings.pop("zoom", None)
             quick, colors = settings["quick"], settings["colors"]
             if ("theme" in settings and not _slug(settings["theme"])
                     or "navigationSplit" in settings and not _navigation_split(settings["navigationSplit"])
                     or "minimap" in settings and type(settings["minimap"]) is not bool
+                    or "handheldZoom" in settings and not valid_handheld_zoom(settings["handheldZoom"])
                     or not isinstance(quick, list) or not all(map(_slug, quick))
                     or len(quick) > 24 or len(set(quick)) != len(quick)
                     or not isinstance(colors, dict) or len(colors) > 24
@@ -104,6 +107,8 @@ class WorkspacePreferences:
                 settings.update(patch)
             elif patch.keys() == {"minimap"} and type(patch["minimap"]) is bool:
                 settings.update(patch)
+            elif patch.keys() == {"handheldZoom"} and valid_handheld_zoom(patch["handheldZoom"]):
+                settings.update(patch)
             elif patch.keys() == {"theme", "quick"} and _slug(patch["theme"]) and type(patch["quick"]) is bool:
                 theme = patch["theme"]
                 quick = settings["quick"]
@@ -132,3 +137,7 @@ class WorkspacePreferences:
                 self._set_initial_theme(settings)
             self._save(settings)
             return settings
+
+
+def valid_handheld_zoom(value):
+    return type(value) is int and value in HANDHELD_ZOOM

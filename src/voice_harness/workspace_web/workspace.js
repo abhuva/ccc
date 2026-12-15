@@ -6,6 +6,7 @@ import { diagnostics } from "./diagnostics.js";
 import { processPanel } from "./processes.js";
 import { routing, settings } from "./configuration.js";
 import { workspaceControls, zoomablePanels } from "./workspace_controls.js";
+import { bindHandheld } from "./handheld.js";
 import { bindDock, bindSidebar, navigationClient } from "./workspace_navigation.js";
 import { workspaceWallpaper } from "./workspace_desktop.js";
 import { workspaceImages } from "./workspace_images.js";
@@ -76,7 +77,7 @@ if (/^[\w-]{43}$/.test(launchToken)) {
   token = launchToken;
   sessionStorage.setItem("monitor-session", token);
 }
-if (location.hash) history.replaceState(null, "", "/");
+if (location.hash) history.replaceState(null, "", location.pathname + location.search);
 
 document.getElementById("workspace-fullscreen").addEventListener("click", () =>
   window.open("/native/window/fullscreen", "_blank"));
@@ -285,6 +286,8 @@ async function start() {
     showConnectionError("Open Monitor from the launcher to connect.");
     return;
   }
+  const handheld = new URLSearchParams(location.search).get("layout") === "handheld";
+  if (handheld) document.body.classList.add("handheld");
   const [layouts, loadedPreferences, loadedWebsites] = await Promise.allSettled([
     request("/api/workspaces"), request("/api/ui-settings"),
     request("/api/web-viewer", undefined, false, AbortSignal.timeout(8000)),
@@ -345,12 +348,12 @@ async function start() {
     navigation.bookmarksChanged();
   });
   const view = id => L.view(id, { id });
-  const initial = createDocument(L.row([
+  const initial = createDocument(handheld ? L.panel(view("sessions")) : L.row([
     L.column([L.panel(view("nodes")), L.panel(view("timeline"))], [0.47, 0.53]),
     L.column([L.panel(view("sessions")), L.panel({ id: "details-group" }, view("log"))], [0.72, 0.28]),
   ], [0.67, 0.33]), { version: 1 });
   const restored = savedDocument(saved?.resume ?? saved?.layout);
-  let desktopVisible = restored?.monitorDesktop !== false;
+  let desktopVisible = restored ? restored.monitorDesktop !== false : !handheld;
   let switcher;
   const groups = workspaceGroups(types, restored?.monitorGroups, themes.scheme, () => switcher?.layoutChanged());
   const options = { types: { ...types, [GROUP_TYPE]: groups.type }, theme: themes.scheme,
@@ -416,7 +419,7 @@ async function start() {
     captureSaved,
     captureMap: () => map.capture(),
     restore(layout) {
-      desktopVisible = layout?.monitorDesktop !== false;
+      desktopVisible = layout ? layout.monitorDesktop !== false : !handheld;
       renderDesktop();
       wallpaper.restore(layout?.monitorWallpaper);
       restore(savedDocument(layout));
@@ -469,7 +472,7 @@ async function start() {
     groups.setTheme(scheme);
   }));
   store.openPanel = workspaceControls(workspace, launchers, groups,
-    () => workspace.setDocument(desktopLayout(initial, desktopVisible), { animate: false }));
+    () => workspace.setDocument(desktopLayout(initial, desktopVisible), { animate: false }), { handheld });
   bindSidebar(navigation, launchers, store.openPanel);
   function openInWorkspace(id) {
     if (suspended) {
@@ -479,6 +482,7 @@ async function start() {
     store.openPanel(id);
   }
   bindDock(navigation, launchers, openInWorkspace, images, reportPresentation);
+  if (handheld) bindHandheld(launchers, preferences, openInWorkspace, reportPresentation);
   const navigationButton = document.getElementById("open-navigation");
   navigationButton.addEventListener("click", () => openInWorkspace("navigation"));
   navigationButton.disabled = false;

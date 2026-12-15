@@ -1,0 +1,43 @@
+body.handheld {
+  grid-template-rows: auto minmax(0, 1fr) auto var(--workspace-bar-height);
+  --workspace-bar-height: 36px;
+}
+.handheld > .masthead { grid-row: 1; }
+.handheld > .workspace-body { grid-row: 2; }
+.handheld > #touch-keyboard { grid-row: 3; }
+.handheld > .workspace-status-bar { grid-row: 4; }
+
+.handheld .masthead { gap: .3rem; padding: 2px .35rem; }
+.handheld .brand-mark, .handheld #group-jump, .handheld #theme,
+.handheld #open-navigation { display: none; }
+.handheld .workspace-actions { gap: .25rem; flex-wrap: wrap; }
+.handheld .masthead select, .handheld .masthead button,
+.handheld .voice-actions button, .handheld .codex-actions button,
+.handheld .dialog-actions button, .handheld #workspace-sidebar button {
+  min-height: 44px;
+  min-width: 44px;
+}
+.handheld #handheld-panel { min-width: 5.5rem; max-width: 9rem; }
+.handheld #handheld-zoom { max-width: 6rem; }
+.handheld .trellis-split-handle { touch-action: none; }
+.handheld dialog { max-height: min(94dvh, 100%); overflow: auto; }
+.handheld .session-composer { min-height: 0; }
+.handheld.keyboard-open { --workspace-bar-height: 0px; }
+.handheld.keyboard-open .workspace-status-bar { visibility: hidden; }
+.handheld .view-body { overflow: auto; }
+
+#touch-keyboard {
+  background: var(--surface);
+  border-top: 1px solid var(--line);
+  display: grid;
+  gap: 2px;
+  padding: 2px .4rem;
+}
+.keyboard-row { display: flex; justify-content: center; gap: 2px; }
+.keyboard-row button { min-width: 0; min-height: 36px; width: min(8.6vw, 52px); padding: 0 .1rem; }
+.keyboard-actions button { width: auto; min-width: 44px; padding: 0 .5rem; }
+.keyboard-actions button:nth-child(3) { flex: 1 1 8rem; max-width: 15rem; }
+
+@media (max-width: 570px) {
+  .handheld #workspace-sidebar-toggle { display: none; }
+}

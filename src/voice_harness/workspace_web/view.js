@@ -153,7 +153,7 @@ export function viewType(spec, store, selectInputs) {
       function presentation(state) {
         const width = view.size.width * view.scale;
         const height = view.size.height * view.scale;
-        const next = width < 160 || height < 65 ? "icon" :
+        const next = document.body.classList.contains("handheld") ? "full" : width < 160 || height < 65 ? "icon" :
           width < (spec.fullWidth ?? 430) || height < (spec.fullHeight ?? 225) ? "compact" : "full";
         const visible = view.visible && !document.hidden;
         const inputs = selectInputs(state);

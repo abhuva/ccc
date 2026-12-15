@@ -250,12 +250,15 @@ export function fileExplorer(request, openEditor, openGraph) {
           file.addEventListener("focus", highlight);
           file.addEventListener("click", () => {
             highlight();
-            if (!context.editable.includes(name)) return;
+            if (!context.editable.includes(name)) {
+              if (document.body.classList.contains("handheld")) openFile(name);
+              return;
+            }
             setText(feedback, "Opening file…");
             void openEditor(entry(name), view, signal).then(() => setText(feedback, ""), report);
           });
           file.addEventListener("dblclick", () => {
-            if (!context.editable.includes(name)) openFile(name);
+            if (!document.body.classList.contains("handheld") && !context.editable.includes(name)) openFile(name);
           });
           file.addEventListener("keydown", event => {
             if (event.key !== "Enter" || context.editable.includes(name)) return;

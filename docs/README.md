@@ -19,6 +19,8 @@ install the [speech bundle](operations.md#windows-bundle), click **Stopped**
 to start the host, then choose a [session](operations.md#sessions-and-prompts)
 and open **Chat → Kindroid Hannah**.
 
+See [Armada on the Retroid Pocket 6](armada.md) for the native Linux handheld.
+
 ## Find a workflow
 
 | Task | Guides |

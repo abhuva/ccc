@@ -6,6 +6,7 @@ from pathlib import Path
 from queue import Empty, Queue
 import struct
 import subprocess
+import sys
 from threading import Thread
 import time
 
@@ -51,11 +52,12 @@ def cuda_command(runtime, *, silencio=False, python=None):
 
 
 class ResidentEngine:
-    def __init__(self, directory, *, process_started=None, cuda_runtime=None, cuda_python=None):
+    def __init__(self, directory, *, process_started=None, cuda_runtime=None, cuda_python=None, cpu_runtime=None):
         self.directory = directory
         self.process_started = process_started
         self.cuda_runtime = cuda_runtime
         self.cuda_python = cuda_python
+        self.cpu_runtime = cpu_runtime
         self.child = None
         self.reader = None
         self.settings = None
@@ -115,7 +117,18 @@ class ResidentEngine:
         self.name = "Silencio-2" if silencio else "Pocket TTS"
         args = [config, profile, str(settings.temperature)]
         env = None
-        if cuda or silencio:
+        if sys.platform == "linux":
+            if cuda:
+                raise VoiceError("Choose CPU synthesis on Armada.")
+            python = self.cpu_runtime / "bin/python" if self.cpu_runtime is not None else None
+            if python is None or not python.is_file():
+                raise VoiceError("Install the Linux Pocket TTS runtime with scripts/setup-armada-speech.sh.")
+            worker = Path(__file__).with_name("pocket_cuda_worker.py").resolve()
+            command = [str(python), "-I", "-u", str(worker), ""]
+            args += ["silencio2" if silencio else "pocket", "cpu"]
+            env = {key: os.environ[key] for key in ("HOME", "PATH", "LANG") if key in os.environ}
+            env["HF_HUB_OFFLINE"] = "1"
+        elif cuda or silencio:
             command = cuda_command(self.cuda_runtime, silencio=silencio, python=self.cuda_python)
             if silencio:
                 args += ["silencio2", settings.backend]
@@ -125,11 +138,12 @@ class ResidentEngine:
         else:
             command = [str(self.directory / "voice-engine.exe")]
         process_started, self.process_started = self.process_started, None
+        flags = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}
         try:
             self.child = subprocess.Popen(
                 [*command, *args],
                 cwd=self.directory, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                stderr=subprocess.DEVNULL, env=env, creationflags=subprocess.CREATE_NO_WINDOW,
+                stderr=subprocess.DEVNULL, env=env, **flags,
             )
             if process_started is not None:
                 process_started(self.child.pid)
@@ -151,7 +165,7 @@ class ResidentEngine:
                 raise VoiceError("Pocket TTS CUDA could not load. Check the GPU and free VRAM, or select CPU in TTS.") from None
             if isinstance(exc, VoiceError):
                 raise
-            raise VoiceError("Could not launch voice-engine.exe. Restore the local voice bundle.") from None
+            raise VoiceError("Could not launch the Pocket TTS engine. Check the local speech bundle.") from None
 
     def render(self, paragraph, stop):
         """One request at a time. Drain cancellation acknowledgement before reusing the pipe."""

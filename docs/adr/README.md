@@ -89,3 +89,4 @@ reviewed: 2026-12-15
 | [ADR-080 Manage Kin Tell at the report owner](080-kin-tell-operator.md) | Accepted |
 | [ADR-081 Bind operator intent to durable work and receipts](081-durable-operator-intent.md) | Accepted |
 | [ADR-082 Chaos Control Center as a personal computing environment](082-personal-computing-environment.md) | Accepted |
+| [ADR-083 Run CCC natively on Armada](083-native-armada-host.md) | Accepted |

@@ -6,10 +6,11 @@ from ipaddress import ip_address
 from queue import Empty
 from time import monotonic
 
-from aiortc import AudioStreamTrack, RTCConfiguration, RTCPeerConnection, RTCSessionDescription
+from aiortc import AudioStreamTrack, RTCCertificate, RTCConfiguration, RTCPeerConnection, RTCSessionDescription
 from aiortc.mediastreams import MediaStreamError
 from aiortc.sdp import SessionDescription
 from av import AudioFrame, AudioResampler
+from OpenSSL import SSL
 
 from .contracts import VoiceError
 from .echo import FRAME_SAMPLES
@@ -18,6 +19,8 @@ from .phone_audio import INPUT_RATE, OUTPUT_BYTES, OUTPUT_RATE, OUTPUT_SAMPLES
 
 REPLAY_TAIL_FRAMES = 25
 FRAME_SECONDS = OUTPUT_SAMPLES / OUTPUT_RATE
+OPENSSL_DTLS13 = 0x40100000
+DTLS12_WIRE_VERSION = 0xFEFD
 
 
 def local_ipv4(address):
@@ -85,11 +88,22 @@ async def consume_mic(track, audio):
             audio.disconnect()
 
 
+class PhoneCertificate(RTCCertificate):
+    def _create_ssl_context(self, srtp_profiles):
+        context = super()._create_ssl_context(srtp_profiles)
+        context.set_max_proto_version(DTLS12_WIRE_VERSION)
+        return context
+
+
 class PhonePeer:
     def __init__(self, audio, address, *, clip=None):
         self.audio = audio
         self.address = address
         self.peer = RTCPeerConnection(RTCConfiguration(iceServers=[]))
+        if SSL.OPENSSL_VERSION_NUMBER >= OPENSSL_DTLS13:
+            # aiortc 1.17's transport stalls when OpenSSL enables DTLS 1.3.
+            # This pinned aiortc release has no public certificate setter.
+            self.peer._RTCPeerConnection__certificates = [PhoneCertificate.generateCertificate()]
         self.connected = asyncio.Event()
         self.reader = None
         self.replaying = clip is not None

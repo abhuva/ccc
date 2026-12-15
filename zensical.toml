@@ -15,6 +15,7 @@ nav = [
     { "Bases compatibility" = "bases-parity.md" },
     { "Hannah tools and reports" = "hannah-tools.md" },
     { "Hannah Alarms" = "hannah-alarms.md" },
+    { "Armada handheld setup" = "armada.md" },
     { "Harness" = [
         "harness/README.md",
         { "Architecture diagrams" = "harness/diagrams.md" },
@@ -108,6 +109,7 @@ nav = [
         { "080 · Kin Tell report management" = "adr/080-kin-tell-operator.md" },
         { "081 · Durable work and receipts" = "adr/081-durable-operator-intent.md" },
         { "082 · Chaos Control Center" = "adr/082-personal-computing-environment.md" },
+        { "083 · Native Armada host" = "adr/083-native-armada-host.md" },
     ] },
 ]
 

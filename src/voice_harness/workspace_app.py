@@ -50,6 +50,8 @@ ASSETS = {
     "/web_viewer.css": ("web_viewer.css", "text/css"),
     "/music_player.js": ("music_player.js", "text/javascript"),
     "/music_player.css": ("music_player.css", "text/css"),
+    "/handheld.js": ("handheld.js", "text/javascript"),
+    "/handheld.css": ("handheld.css", "text/css"),
     "/codex_panel.js": ("codex_panel.js", "text/javascript"),
     "/codex.css": ("codex.css", "text/css"),
     "/codex_manager.js": ("codex_manager.js", "text/javascript"),
@@ -130,7 +132,7 @@ def monitor_exchange(root, command, argument=None):
 
 
 class WorkspaceServer(ThreadingHTTPServer):
-    def __init__(self, root, assets=None, *, music=None, jobs=None):
+    def __init__(self, root, assets=None, *, music=None, jobs=None, handheld=False):
         self.explorer = WorkspaceExplorer(root)
         self.bases = BasesStore(root / "var")
         self.tasks = TaskStore(root.resolve() / "var" / "tasks")
@@ -140,12 +142,14 @@ class WorkspaceServer(ThreadingHTTPServer):
         self.root = root
         self.origin = f"http://127.0.0.1:{self.server_port}"
         self.token = token_urlsafe(32)
-        self.layouts = WorkspaceLayouts(root / "var" / "workspace-layout.json")
+        suffix = "-handheld" if handheld else ""
+        self.layouts = WorkspaceLayouts(root / "var" / f"workspace-layout{suffix}.json")
         self.websites = WorkspaceWebsites(root / "var" / "monitor-websites.json", self.server_port)
         self.navigation = WorkspaceNavigation(root / "var" / "monitor-navigation.json")
         self.images = WorkspaceImages(root / "var" / "monitor-images")
         self.music = music
-        self.preferences = WorkspacePreferences(root / "var" / "monitor-settings.json", self.layouts.legacy_theme)
+        self.preferences = WorkspacePreferences(root / "var" / f"monitor-settings{suffix}.json", self.layouts.legacy_theme)
+        self.zoom_changed = None
         self.host = WorkspaceHost(root, assets, monitor_exchange)
         self.codex = CodexBridge(root / "var")
         self.processes = ProcessReadings(ProcessSampler(root.resolve(), self.voice_processes, self.codex.local_processes))
@@ -254,8 +258,9 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
     def do_GET(self):
         if not self.local():
             return self.json(403, {"error": "This workspace requires a local connection."})
-        if self.path in ASSETS:
-            path, mime = ASSETS[self.path]
+        asset = ASSETS.get(self.path.partition("?")[0])
+        if asset is not None:
+            path, mime = asset
             return self.send(200, (WEB / path).read_bytes(), mime)
         if self.path.startswith("/api/codex/"):
             if not self.authorized():
@@ -428,7 +433,10 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             if self.path == "/api/workspaces":
                 return self.json(200, self.server.layouts.change(data))
             if self.path == "/api/ui-settings":
-                return self.json(200, self.server.preferences.change(data))
+                saved = self.server.preferences.change(data)
+                if self.server.zoom_changed is not None and "handheldZoom" in data:
+                    self.server.zoom_changed(saved["handheldZoom"])
+                return self.json(200, saved)
             if self.path == "/api/navigation":
                 return self.json(200, self.server.navigation.save(data))
             if self.path == "/api/web-viewer":
@@ -625,7 +633,8 @@ def monitor_qt_args(program, *, software_rendering, windows):
 def main():
     parser = argparse.ArgumentParser(description="Open the CCC Monitor workspace.")
     parser.add_argument("--root", type=Path, default=Path.cwd(), help="Directory used by the running harness")
-    parser.add_argument("--assets", type=Path, help="Windows speech bundle for a host started from Monitor")
+    parser.add_argument("--assets", type=Path, help="Speech bundle for a host started from Monitor")
+    parser.add_argument("--handheld", action="store_true", help="Open a compact touchscreen workspace")
     parser.add_argument("--software-rendering", action="store_true", help="Render Monitor without Chromium GPU acceleration")
     args = parser.parse_args()
     from PyQt6 import sip
@@ -636,7 +645,7 @@ def main():
     except ImportError:
         app = QApplication([sys.argv[0]])
         QMessageBox.critical(None, "CCC Monitor",
-                             "The Monitor window requires Qt WebEngine. Run scripts/setup-monitor.ps1.")
+                             "The Monitor window requires Qt WebEngine. Install the monitor extra or run scripts/setup-monitor.ps1 on Windows.")
         return 1
 
     from .workspace_music import WorkspaceMusic
@@ -647,24 +656,35 @@ def main():
     app.setApplicationDisplayName("CCC Monitor")
     root = args.root.resolve()
     music = WorkspaceMusic(root)
-    with WorkspaceServer(root, args.assets.resolve() if args.assets else None, music=music, jobs=clients(root)) as server:
+    with WorkspaceServer(root, args.assets.resolve() if args.assets else None,
+                         music=music, jobs=clients(root), handheld=args.handheld) as server:
         window = WorkspaceWindow(server.origin, server.token, app, choose_recordings=server.select_recordings,
                                  choose_prompt=server.select_prompt_file, explorer=server.explorer,
                                  codex_directory=server.codex.local_worktree_root,
                                  codex_session_directory=server.codex.local_session_root,
                                  allow_web_frame=server.websites.allows_frame, codex_picker_root=server.root,
                                  choose_music_files=music.select, choose_ocr=server.ocr.select,
-                                 ocr_picker_root=server.ocr.picker_root, bases=server.bases)
+                                 ocr_picker_root=server.ocr.picker_root, bases=server.bases, handheld=args.handheld)
+        if args.handheld:
+            try:
+                window.set_handheld_zoom(server.preferences.read().get("handheldZoom", 100))
+            except VoiceError:
+                pass  # The workspace displays the preference error and remains usable.
+            server.zoom_changed = window.handheld_zoom_changed.emit
         listener = Thread(target=server.serve_forever, kwargs={"poll_interval": .05}, daemon=True)
         listener.start()
         try:
-            window.show()
+            if args.handheld:
+                window.showMaximized()
+            else:
+                window.show()
             window.load_workspace()
             return app.exec()
         finally:
-            sip.delete(window)
+            server.zoom_changed = None
             server.shutdown()
             listener.join()
+            sip.delete(window)
             server.host.close()
 
 

@@ -1,13 +1,26 @@
-"""Bounded Windows microphone stream with timestamps in the host clock."""
+"""Bounded microphone stream with timestamps in the host clock."""
 
 from collections import deque
 from contextlib import ExitStack, contextmanager
 from threading import Condition
 import math
+import subprocess
+import sys
 import time
 
+from .audio_driver import load_audio_driver
 from .contracts import PRE_ROLL_SECONDS, VoiceError
 from .echo import FRAME_SAMPLES, FRAME_SECONDS, RATE
+
+
+def require_linux_microphone():
+    try:
+        source = subprocess.run(["pactl", "get-default-source"], capture_output=True, text=True, timeout=2)
+    except (OSError, subprocess.TimeoutExpired):
+        return  # PortAudio can also run on systems without a PulseAudio interface.
+    name = source.stdout.strip()
+    if source.returncode or not name or name.endswith(".monitor"):
+        raise VoiceError("Choose a microphone in KDE's Audio settings before starting a call.")
 
 
 class WindowsMicrophone:
@@ -40,8 +53,9 @@ class WindowsMicrophone:
 
     @contextmanager
     def open(self):
-        import sounddevice as sd
-
+        if sys.platform == "linux":
+            require_linux_microphone()
+        sd = load_audio_driver()
         with ExitStack() as stack:
             try:
                 device = sd.InputStream(samplerate=RATE, channels=1, dtype="int16",
@@ -50,7 +64,7 @@ class WindowsMicrophone:
                 stack.callback(device.close)
                 device.start()
             except (OSError, sd.PortAudioError):
-                raise VoiceError("Could not record. Check the Windows microphone and its permissions.") from None
+                raise VoiceError("Could not record. Check the microphone and its permissions.") from None
             yield
 
     def read(self, stop):
@@ -71,6 +85,6 @@ class WindowsMicrophone:
                     self._last_adc = adc
                     return samples, at, missing
                 if self._ended:
-                    raise VoiceError("The Windows microphone stopped before the turn finished.")
+                    raise VoiceError("The microphone stopped before the turn finished.")
                 self._condition.wait(timeout=0.05)
         return None

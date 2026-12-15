@@ -32,6 +32,11 @@ in **Chat → Profile**, then open **Chat → Kindroid Hannah**.
 [Phone access](docs/operations.md#phone-calls) and [worker routing](docs/operations.md#model-routing)
 require separate setup.
 
+## Retroid Pocket 6
+
+See the [Armada setup and upgrade guide](docs/armada.md) for the native Linux
+host, handheld Monitor, private phone gateway and hardware checks.
+
 ## Documentation
 
 Start with the [workflow index](docs/README.md), [vision](docs/vision.md)

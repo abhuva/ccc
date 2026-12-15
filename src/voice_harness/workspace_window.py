@@ -228,16 +228,18 @@ class WorkspacePage(QWebEnginePage):
                 data = query.queryItemValue("entry", QUrl.ComponentFormattingOption.FullyDecoded)
                 path = self.explorer.file(json.loads(data))
                 if not QDesktopServices.openUrl(QUrl.fromLocalFile(str(path))):
-                    raise VoiceError("Windows could not open the selected file.")
+                    raise VoiceError("Could not open the selected file.")
         except (VoiceError, ValueError, RecursionError) as exc:
             message = str(exc) if isinstance(exc, VoiceError) else "Choose a file to open."
             self.publish_selection("explorer-action", {"error": message})
 
 
 class WorkspaceWindow(QMainWindow):
+    handheld_zoom_changed = pyqtSignal(int)
+
     def __init__(self, origin, token, app, *, choose_recordings=None, choose_prompt=None, explorer=None,
                  codex_directory=None, codex_session_directory=None, allow_web_frame=None, codex_picker_root=None,
-                 choose_music_files=None, choose_ocr=None, ocr_picker_root="", bases=None):
+                 choose_music_files=None, choose_ocr=None, ocr_picker_root="", bases=None, handheld=False):
         super().__init__()
         self.setWindowTitle("CCC Monitor")
         self.resize(1240, 800)
@@ -255,6 +257,9 @@ class WorkspaceWindow(QMainWindow):
         self.url = QUrl(origin)
         self.url.setPath("/")
         self.url.setFragment(token)
+        if handheld:
+            self.url.setQuery("layout=handheld")
+            self.handheld_zoom_changed.connect(self.set_handheld_zoom)
 
         self.stack = QStackedWidget()
         self.stack.addWidget(self.web_view)
@@ -299,6 +304,9 @@ class WorkspaceWindow(QMainWindow):
         download.setDownloadDirectory(str(destination.parent))
         download.setDownloadFileName(destination.name)
         download.accept()
+
+    def set_handheld_zoom(self, percent):
+        self.web_view.setZoomFactor(percent / 100)
 
     def loaded(self, success):
         self.stack.setCurrentIndex(0 if success else 1)

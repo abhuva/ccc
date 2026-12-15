@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 from pathlib import Path
+import sys
 from tempfile import TemporaryDirectory
 
 from .contracts import PCM, VoiceError
@@ -21,6 +22,7 @@ class SynthesisFactory:
     cuda_runtime: Path | None = None
     silencio_directory: Path | None = None
     cuda_python: Path | None = None
+    cpu_runtime: Path | None = None
 
     def key(self, settings):
         directory = self.silencio_directory if settings.model == "silencio2" else self.directory
@@ -29,7 +31,7 @@ class SynthesisFactory:
     def create(self, settings, *, process_started):
         return PocketSynthesizer(self.directory, settings.synthesis, process_started=process_started,
                                  cuda_runtime=self.cuda_runtime, silencio_directory=self.silencio_directory,
-                                 cuda_python=self.cuda_python)
+                                 cuda_python=self.cuda_python, cpu_runtime=self.cpu_runtime)
 
     @staticmethod
     def resources(settings):
@@ -45,12 +47,12 @@ class SynthesisFactory:
 
 class PocketSynthesizer:
     def __init__(self, directory, settings, *, process_started=None, cuda_runtime=None, silencio_directory=None,
-                 cuda_python=None):
+                 cuda_python=None, cpu_runtime=None):
         self.directory = directory
         self.settings = settings
         self.silencio_directory = silencio_directory
         self.engine = ResidentEngine(directory, process_started=process_started, cuda_runtime=cuda_runtime,
-                                     cuda_python=cuda_python)
+                                     cuda_python=cuda_python, cpu_runtime=cpu_runtime)
 
     def prepare(self, stop):
         library = VoiceLibrary(self.directory)
@@ -61,7 +63,7 @@ class PocketSynthesizer:
         weights = {"english.yaml": "model.safetensors", "cloning.yaml": "cloning.safetensors",
                    "english-7m.yaml": "model-7m.safetensors"}[config]
         required = (config, profile, weights, "tokenizer.model")
-        if self.settings.backend == "cpu":
+        if self.settings.backend == "cpu" and sys.platform != "linux":
             required += ("voice-engine.exe",)
         if not all((self.directory / name).is_file() for name in required):
             raise VoiceError("Restore the Pocket TTS voice and model files in the local bundle.")

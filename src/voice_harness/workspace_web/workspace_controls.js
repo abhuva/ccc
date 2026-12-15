@@ -68,7 +68,7 @@ export function zoomablePanels(host, types) {
   }]));
 }
 
-export function workspaceControls(workspace, specs, groups, reset) {
+export function workspaceControls(workspace, specs, groups, reset, { handheld = false } = {}) {
   const byId = id => document.getElementById(id);
   const jump = byId("group-jump");
   const editor = byId("group-editor");
@@ -87,8 +87,14 @@ export function workspaceControls(workspace, specs, groups, reset) {
       : params?.session && view.params.host === params.host && view.params.session === params.session);
     const open = groups.windows().find(view => view.type === type && samePanel(view));
     if (open) open.focus();
-    else openFloatingPanel(workspace, type, { ...(multiple ? {} : { id }), params,
-      ...(launcher.target ? { title: launcher.title } : {}) });
+    else {
+      const options = { ...(multiple ? {} : { id }), params,
+        ...(launcher.target ? { title: launcher.title } : {}) };
+      if (handheld) {
+        const panel = [...workspace.getLayoutRects().values()].find(({ node }) => node.kind === "panel");
+        workspace.open(type, { ...options, placement: panel ? { into: panel.node.id } : "side" });
+      } else openFloatingPanel(workspace, type, options);
+    }
   }
   function refreshGroups() {
     const current = new Map(groups.groups().map(group => [group.id, group.title]));
