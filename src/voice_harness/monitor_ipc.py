@@ -11,9 +11,9 @@ from PyQt6.QtCore import QObject, QTimer, pyqtSignal, pyqtSlot
 from PyQt6.QtNetwork import QAbstractSocket, QLocalServer, QLocalSocket
 
 from .contracts import VoiceError
+from .release import MONITOR_PROTOCOL as VERSION
 
 
-VERSION = 1
 MAX_REQUEST = 12 * 1024 * 1024
 MAX_REPLY = 8 * 1024 * 1024
 VOICE_COMMANDS = frozenset({

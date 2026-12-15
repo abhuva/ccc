@@ -20,6 +20,7 @@ from .codex_bridge import CodexBridge
 from .code_graph_worker import CodeGraphWorker
 from .codex_media import MEDIA_BODY_LIMIT
 from .contracts import VoiceError
+from .release import VERSION
 from .local_files import BASES_IMAGE_TYPES, MARKDOWN_TYPES
 from .monitor_ipc import MAX_REQUEST, OPERATOR_COMMANDS, VOICE_COMMANDS, encode, local_exchange, socket_name
 from .process_monitor import ProcessReadings, ProcessSampler
@@ -617,6 +618,8 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             return self.json(503, {"error": "Waiting for the local harness."})
         except (ValueError, KeyError, TypeError):
             return self.json(502, {"error": "The local harness returned an invalid response."})
+        if command == "snapshot" and isinstance(snapshot, dict):
+            snapshot = {**snapshot, "monitorRelease": VERSION}
         return self.json(200, {"snapshot": snapshot})
 
 

@@ -90,3 +90,4 @@ reviewed: 2026-12-15
 | [ADR-081 Bind operator intent to durable work and receipts](081-durable-operator-intent.md) | Accepted |
 | [ADR-082 Chaos Control Center as a personal computing environment](082-personal-computing-environment.md) | Accepted |
 | [ADR-083 Run CCC natively on Armada](083-native-armada-host.md) | Accepted |
+| [ADR-084 Report installed releases and switch code explicitly](084-release-and-rollback.md) | Accepted |

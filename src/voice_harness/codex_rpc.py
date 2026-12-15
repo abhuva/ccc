@@ -14,6 +14,7 @@ from threading import Lock, Thread, current_thread
 from time import monotonic
 
 from .contracts import VoiceError
+from .release import VERSION
 
 
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -127,7 +128,7 @@ class CodexRpc:
         self.reader.start()
 
     def initialize(self, *, deadline=None):
-        self.call("initialize", {"clientInfo": {"name": "voice_harness", "title": "Chaos Control Center", "version": "0.1.0"}},
+        self.call("initialize", {"clientInfo": {"name": "voice_harness", "title": "Chaos Control Center", "version": VERSION}},
                   deadline=deadline)
         self.write({"method": "initialized"}, deadline=deadline)
 

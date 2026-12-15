@@ -12,6 +12,7 @@ nav = [
     { "Vision" = "vision.md" },
     { "Principles" = "principles.md" },
     { "Setup and operation" = "operations.md" },
+    { "Updates and rollback" = "deployment.md" },
     { "Bases compatibility" = "bases-parity.md" },
     { "Hannah tools and reports" = "hannah-tools.md" },
     { "Hannah Alarms" = "hannah-alarms.md" },
@@ -110,6 +111,7 @@ nav = [
         { "081 · Durable work and receipts" = "adr/081-durable-operator-intent.md" },
         { "082 · Chaos Control Center" = "adr/082-personal-computing-environment.md" },
         { "083 · Native Armada host" = "adr/083-native-armada-host.md" },
+        { "084 · Releases and rollback" = "adr/084-release-and-rollback.md" },
     ] },
 ]
 

@@ -507,6 +507,8 @@ p, h1, h2, h3 { margin: 0; }
   background: var(--raised);
 }
 .machine-header { display: flex; gap: 8px; justify-content: space-between; align-items: flex-start; }
+.machine-versions { white-space: pre-line; overflow-wrap: anywhere; font-size: .79rem; margin: .4rem 0; }
+.machine-versions.warn { color: var(--ink); font-weight: 650; }
 .machine-header h2, .worker-card h3 { font-size: .97rem; font-weight: 650; }
 .resources { display: grid; grid-template-columns: 1fr 1.2fr; gap: 13px; margin-top: .54rem; }
 .capacity-title, .capacity-values { display: flex; justify-content: space-between; gap: 6px; font-size: .74rem; }

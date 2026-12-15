@@ -23,6 +23,8 @@ See [Armada on the Retroid Pocket 6](armada.md) for the native Linux handheld.
 
 ## Find a workflow
 
+[Check releases, update and roll back](deployment.md) · [Retroid acceptance](armada.md#retroid-verification)
+
 | Task | Guides |
 |---|---|
 | Set up Monitor | [Launch and connect](operations.md#monitor) · [Sidebar and Dock](operations.md#sidebar-navigation) · [Workspaces](operations.md#named-workspaces) · [Themes](operations.md#color-themes) |

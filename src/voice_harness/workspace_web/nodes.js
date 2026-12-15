@@ -7,6 +7,7 @@ const TELEMETRY = {
   not_enrolled: "No enrolled worker",
   unreachable: "Worker unreachable",
   unsupported: "Worker update needed",
+  incompatible: "Incompatible protocol",
 };
 
 function attribute(node, name, value) {
@@ -54,12 +55,23 @@ function capacity(label) {
   } };
 }
 
+function versionText(version, multiple) {
+  const name = multiple ? version.name : "Worker";
+  const prefix = version.stale ? "Last report · " : "";
+  const protocol = "protocol v" + version.protocol;
+  if (version.state === "incompatible") return name + " · incompatible " + protocol + " · routing blocked";
+  const label = version.release ? "CCC " + version.release : "release unknown";
+  const note = { older: " · update available", newer: " · newer than host", unreported: " · check installation" };
+  return prefix + name + " · " + label + " · " + protocol + (note[version.state] || "");
+}
+
 function machine() {
   const card = element("article", "machine");
   const heading = element("header", "machine-header");
   const name = element("div");
   const title = element("h2");
   const subtitle = element("p", "muted");
+  const versions = element("p", "machine-versions muted");
   const badge = element("span", "badge");
   name.append(title, subtitle);
   heading.append(name, badge);
@@ -68,7 +80,7 @@ function machine() {
   const graphics = element("div", "gpu-list");
   const lastSeen = element("p", "last-seen");
   resources.append(cpu.root, graphics);
-  card.append(heading, resources, lastSeen);
+  card.append(heading, versions, resources, lastSeen);
   const gpuNodes = new Map();
   const gpuViews = new WeakMap();
   return { card, update(row) {
@@ -76,6 +88,10 @@ function machine() {
     attribute(title, "title", row.addresses?.join(" · ") || row.name);
     const presence = row.local ? "This PC" : row.registered ? "Inventory only" : row.state;
     setText(subtitle, [presence, row.details || row.worker].filter(Boolean).join(" · "));
+    const reports = row.versions || [];
+    setText(versions, reports.map(item => versionText(item, reports.length > 1)).join("\n"));
+    setHidden(versions, !reports.length);
+    versions.classList.toggle("warn", reports.some(item => item.state !== "current"));
     const telemetry = row.telemetry || (row.sample ? "live" : "sampling");
     setText(badge, TELEMETRY[telemetry] || "Telemetry unavailable");
     badge.classList.toggle("good", telemetry === "live");
@@ -83,7 +99,7 @@ function machine() {
     attribute(badge, "title", row.sample ? `Last sample ${localTime(row.sample.at, true)}` :
       `Last seen ${localTime(row.last_seen, true)}`);
     const sample = row.sample;
-    const stale = ["stale", "unsupported", "unreachable"].includes(telemetry) || row.state === "Offline";
+    const stale = ["stale", "unsupported", "unreachable", "incompatible"].includes(telemetry) || row.state === "Offline";
     cpu.update(sample?.cpu?.name, sample?.cpu?.used, stale,
       sample?.cpu?.cores ? `${sample.cpu.cores} logical CPUs` : undefined);
     const gpus = sample?.gpus?.length ? sample.gpus : [{}];
@@ -110,7 +126,8 @@ export const nodes = {
   icon: "◈",
   fullHeight: 160,
   indicator(snapshot) {
-    const count = snapshot.nodes.filter(row => row.telemetry === "stale" || row.telemetry === "unreachable").length;
+    const count = snapshot.nodes.filter(row => row.telemetry === "stale" || row.telemetry === "unreachable" ||
+      row.versions?.some(item => item.state !== "current")).length;
     return count ? String(count) : "";
   },
   compact(root, snapshot) {
@@ -122,11 +139,18 @@ export const nodes = {
   },
   mount(root) {
     const notice = element("p", "notice", "Waiting for machine readings.");
+    const release = element("p", "machine-versions muted");
     const list = element("div", "machine-list");
-    root.append(notice, list);
+    root.append(release, notice, list);
     const cards = new Map();
     const views = new WeakMap();
     return snapshot => {
+      const info = snapshot.release;
+      const monitor = snapshot.monitorRelease || "unknown";
+      const host = info ? "Host " + info.host + " · Monitor IPC v" + info.monitorProtocol +
+        " · Worker protocol v" + info.workerProtocol : "Host version unknown · check installation";
+      setText(release, "CCC Monitor " + monitor + " · " + host);
+      release.classList.toggle("warn", !info || info.host !== monitor);
       const message = snapshot.inventory_error || (!snapshot.presence ? "Tailscale status unavailable. Showing known devices." : "");
       setHidden(notice, !message);
       setText(notice, message);

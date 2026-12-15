@@ -43,7 +43,8 @@ import { cloudModel } from "./cloud_model.js";
 import { jevos, hermesChat, hermesSettings } from "./operator_panels.js";
 
 const panelInputs = {
-  nodes: state => [state.snapshot?.nodes, state.snapshot?.presence, state.snapshot?.inventory_error],
+  nodes: state => [state.snapshot?.nodes, state.snapshot?.presence, state.snapshot?.inventory_error,
+    state.snapshot?.release, state.snapshot?.monitorRelease],
   timeline: state => [state.snapshot?.activity, state.snapshot?.at],
   log: state => [state.snapshot?.activity, state.snapshot?.at],
   diagnostics: state => [state.snapshot?.diagnostics],

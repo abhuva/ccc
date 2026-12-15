@@ -1,5 +1,10 @@
 # Chaos Control Center implementation plan
 
+**Historical handoff.** The implementation and device integrations have moved
+to `main`. For current instructions use [deployment](docs/deployment.md)
+and the [implementation review](docs/harness/review.md). The branch names
+and checklists below describe the original handoff.
+
 **Office PC handoff · 15 December 2026 · branch `ccc/implementation-plan` · base `ce16314`**
 
 ## Start here

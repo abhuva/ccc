@@ -204,7 +204,7 @@ class BargeAudioTests(unittest.TestCase):
         enqueue(4.0)
         self.assertEqual(microphone.read(stop)[2], 0)
         microphone._finished()
-        with self.assertRaisesRegex(VoiceError, "Windows microphone stopped"):
+        with self.assertRaisesRegex(VoiceError, "The microphone stopped before the turn finished"):
             microphone.read(stop)
 
     def test_small_dropout_keeps_the_valid_frame_and_requires_a_clean_finish_pause(self):

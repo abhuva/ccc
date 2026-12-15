@@ -2,6 +2,8 @@ plugins {
     id 'com.android.application' version '8.13.2'
 }
 
+def releaseInfo = new groovy.json.JsonSlurper().parse(rootProject.file('../src/voice_harness/release.json')).android.alarms
+
 android {
     namespace 'com.voiceharness.alarms'
     compileSdk 36
@@ -10,8 +12,8 @@ android {
         applicationId 'com.voiceharness.alarms'
         minSdk 31
         targetSdk 36
-        versionCode 1
-        versionName '1.0.0'
+        versionCode releaseInfo.code
+        versionName releaseInfo.name
         testInstrumentationRunner 'com.voiceharness.alarms.AlarmFixture'
     }
 

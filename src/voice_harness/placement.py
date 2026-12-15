@@ -15,7 +15,7 @@ from .hardware import available_nvidia_vram
 from .node_inventory import identity, inventory, tts_catalogue, tts_offer
 from .node_protocol import (
     CAPABILITIES, LABELS, NodeClient, NodeStatus, Offer, TtsChoice, TtsVoice,
-    WorkerTransportError, WorkerUnavailable, node_id, retry_worker,
+    WorkerIncompatible, WorkerTransportError, WorkerUnavailable, node_id, retry_worker,
 )
 from .presets import SILENCIO_VOICES, VoiceLibrary
 from .settings import WORKER_DEFAULT
@@ -43,6 +43,7 @@ class Candidate:
     verified_at: float = 0.0
     missed_probes: int = 0
     probe_error: str = ""
+    incompatible_protocol: int | None = None
 
 
 def read_peers(path):
@@ -240,6 +241,8 @@ class Placement:
             status = peer.client.status(monitoring=True)
         except WorkerTransportError as exc:
             return Placement._probe_failure(peer, previous, str(exc))
+        except WorkerIncompatible as exc:
+            return Candidate(peer.name, client=peer.client, probe_error=str(exc), incompatible_protocol=exc.protocol)
         except VoiceError as exc:
             return Candidate(peer.name, client=peer.client, probe_error=str(exc))
         return Candidate(peer.name, status, peer.client, monotonic() - started, monotonic())

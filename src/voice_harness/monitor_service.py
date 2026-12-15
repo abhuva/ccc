@@ -13,6 +13,29 @@ from .monitor_ipc import OPERATOR_COMMANDS, VOICE_COMMANDS
 from .monitor_voice import dispatch_voice, voice_snapshot
 from .node_protocol import CAPABILITIES
 from .placement import LOCAL
+from .release import MONITOR_PROTOCOL, VERSION, WORKER_PROTOCOL, compare_release
+
+
+def worker_versions(matching):
+    versions = []
+    for _, peer, row in matching:
+        if row is None:
+            continue
+        if row.incompatible_protocol is not None:
+            versions.append({"name": peer.name, "protocol": row.incompatible_protocol,
+                             "state": "incompatible", "release": None})
+        elif row.status is not None:
+            versions.append({"name": peer.name, "protocol": WORKER_PROTOCOL, "release": row.status.release,
+                             "state": compare_release(row.status.release), "stale": bool(row.missed_probes)})
+    return versions
+
+
+def worker_label(matching):
+    if any(row and row.status and not row.missed_probes for _, _, row in matching):
+        return "Worker reachable"
+    if any(row and row.incompatible_protocol is not None for _, _, row in matching):
+        return "Worker incompatible"
+    return "Worker unreachable"
 
 
 TELEMETRY_STALE_SECONDS = 30
@@ -81,6 +104,8 @@ class MonitorService:
             "editable": not app.controls().busy and not app.closing,
         }
         self.snapshot = {"at": now, "nodes": nodes, "routing": routing, "phone": self._phone(),
+                         "release": {"host": VERSION, "monitorProtocol": MONITOR_PROTOCOL,
+                                     "workerProtocol": WORKER_PROTOCOL},
                          "presence": available, "inventory_error": self.inventory.error,
                          "activity": activity, "diagnostics": self._diagnostics(snapshot),
                          "host": self.host_status(), "voice": voice_snapshot(app)}
@@ -111,10 +136,8 @@ class MonitorService:
             sample = local_sample if local else self._sample(matching)
             online = item.get("Online") if available else None
             state = "Unknown" if online is None else "Online" if online else "Offline"
-            if any(row and row.status and not row.missed_probes for _, _, row in matching):
-                worker = "Worker reachable"
-            elif matching:
-                worker = "Worker unreachable"
+            if matching:
+                worker = worker_label(matching)
             else:
                 worker = "Harness host" if local else ""
             endpoints = [worker] if worker else []
@@ -123,6 +146,7 @@ class MonitorService:
             if any(receiver.address in addresses for receiver in receivers):
                 endpoints.append("Playback receiver connected")
             rows.append({"name": name, "state": state, "worker": worker, "sample": sample,
+                         "versions": worker_versions(matching),
                          "last_seen": item.get("LastSeen"), "local": local,
                          "addresses": list(addresses), "registered": (False, item) in registered,
                          "details": " · ".join(endpoints),
@@ -133,8 +157,8 @@ class MonitorService:
                     matching = ((ident, peer, row),)
                     sample = self._sample(matching)
                     rows.append({"name": peer.name, "state": "Unknown", "local": False,
-                                 "worker": "Worker reachable" if row and row.status and not row.missed_probes
-                                 else "Worker unreachable", "sample": sample, "last_seen": None,
+                                 "versions": worker_versions(matching),
+                                 "worker": worker_label(matching), "sample": sample, "last_seen": None,
                                  "addresses": [address], "registered": False, "details": "",
                                  "telemetry": self._telemetry(False, "Unknown", matching, sample, now)})
         return rows
@@ -143,6 +167,8 @@ class MonitorService:
     def _telemetry(local, presence, matching, sample, now):
         if not local and not matching:
             return "not_enrolled"
+        if not local and worker_label(matching) == "Worker incompatible":
+            return "incompatible"
         reachable = [row.status for _, _, row in matching if row and row.status and not row.missed_probes]
         if not local and (presence == "Offline" or not reachable):
             return "stale" if sample else "unreachable"

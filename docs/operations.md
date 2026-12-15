@@ -23,6 +23,9 @@ and rerun the [Office OCR installer](#run-ocr-on-office-pc) to include the
 current worker modules. Let Codex turns finish before restarting the session
 service on each execution host.
 
+See [Update and roll back CCC](deployment.md) for a preview, an explicit code
+switch and a recovery procedure. Check **Nodes** after restarting.
+
 **Send** and **Call** use the displayed session configuration. If it changes,
 review the destination before continuing. Reload the browser phone page
 after an upgrade. Existing Android drafts with an unresolved send need a
@@ -1667,6 +1670,13 @@ The offline fixtures verify authorization, grouping, reused PIDs, and
 unavailable readings. [ADR-065](adr/065-local-process-observation.md)
 
 ### Nodes and activity
+
+The version line shows the running Monitor and host builds and the host's
+Monitor and worker protocols. Each responding worker reports its own build
+and protocol. **Update available** compares a worker with the host. A newer
+worker may mean the host needs an update. **Release unknown** means the
+worker returned no release number. **Incompatible protocol** blocks new
+placement there. A **Last report** is a cached observation.
 
 **Nodes** shows the local host, Tailnet devices including offline
 peers, and approved workers. For each machine reporting measurements, yellow

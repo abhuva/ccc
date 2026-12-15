@@ -399,6 +399,37 @@ class NodeTests(unittest.TestCase):
                 with self.assertRaisesRegex(WorkerUnavailable, f"{label} on Office PC.*reserving job.*403"):
                     run_job(self.client, offer, {}, self.scope, {}, Event())
 
+    def test_worker_release_and_protocol_are_checked_before_reusing_offers(self):
+        from voice_harness.monitor_service import worker_versions
+        from voice_harness.release import VERSION, WORKER_PROTOCOL
+        peer = Peer("Office PC", self.client, ("tts",))
+        current = Placement._probe(peer, None, None)
+        self.assertEqual(current.status.release, VERSION)
+        value = current.status.encode()
+
+        def probe(data):
+            with patch.object(self.client, "request", return_value=data):
+                row = Placement._probe(peer, current, None)
+                return row, worker_versions([(self.client.ident, peer, row)])
+
+        for release, expected in (("0.0.1", "older"), ("999.1.0", "newer"), (VERSION, "current")):
+            row, reports = probe(dict(value, release=release))
+            self.assertEqual(reports[0]["state"], expected)
+            self.assertEqual(row.status.offers, current.status.offers)
+        del value["release"]
+        row, reports = probe(value)
+        self.assertIsNone(row.status.release)
+        self.assertEqual(reports[0]["state"], "unreported")
+        blocked, reports = probe(dict(value, version=WORKER_PROTOCOL + 1))
+        self.assertIsNone(blocked.status)
+        self.assertEqual(reports[0]["state"], "incompatible")
+        self.assertIn("Incompatible", blocked.probe_error)
+        for invalid in (dict(value, version=True), dict(value, release="<svg>"),
+                        dict(value, version=42, ident=str(uuid4()))):
+            row, reports = probe(invalid)
+            self.assertIsNone(row.status)
+            self.assertEqual(reports, [])
+
     def test_worker_status_survives_short_probe_gaps(self):
         peer = Peer("Office PC", self.client, ("tts",))
         previous = Placement._probe(peer, None, None)

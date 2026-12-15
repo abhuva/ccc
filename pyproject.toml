@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "voice-harness"
-version = "0.1.0"
+dynamic = ["version"]
 description = "Chaos Control Center (CCC) runs personal workflows locally and on approved private machines"
 readme = "README.md"
 license-files = ["LICENSE", "LICENSES/*.txt", "THIRD_PARTY.md"]
@@ -31,11 +31,15 @@ voice-harness-bases = "voice_harness.bases_cli:main"
 [project.gui-scripts]
 voice-harness-monitor = "voice_harness.workspace_app:main"
 
+[tool.setuptools.dynamic]
+version = {attr = "voice_harness.release.VERSION"}
+
 [tool.setuptools.packages.find]
 where = ["src"]
 
 [tool.setuptools.package-data]
 voice_harness = [
+    "release.json",
     "fluid-speech-pro.json", "review_tools.ts", "prompts/*.md", "phone_web/*.html", "phone_web/*.css", "phone_web/*.js",
     "workspace_web/*.html", "workspace_web/*.css", "workspace_web/*.js", "workspace_web/vendor/*",
     "workspace_web/panel_catalog/*.json",

@@ -15,13 +15,14 @@ from .completion import completion_job_seconds
 from .contracts import VoiceError
 from .http_stream import CancellableResponseStream
 from .presets import SynthesisSettings
+from .release import VERSION, WORKER_PROTOCOL, version_parts
 
 
 from .model_offer import CAPABILITIES, Offer
 MODEL_SETTINGS = ("stt", "decision")
 LABELS = {"stt": "SST", "tts": "TTS", "decision": "Jevos", "completion": "Text completion"}
 PORT = 18771
-API = "/node/v1"
+API = f"/node/v{WORKER_PROTOCOL}"
 COMPLETION_HEADER = "X-Voice-Harness-Completion"
 MONITOR_HEADER = "X-Voice-Harness-Monitor"
 RECENT_OBSERVED_SPANS = 80
@@ -37,6 +38,12 @@ TAILNET = ipaddress.ip_network("100.64.0.0/10")
 
 class WorkerUnavailable(VoiceError):
     pass
+
+
+class WorkerIncompatible(WorkerUnavailable):
+    def __init__(self, protocol):
+        self.protocol = protocol
+        super().__init__(f"Incompatible worker protocol v{protocol}. This host needs v{WORKER_PROTOCOL}.")
 
 
 class WorkerTransportError(WorkerUnavailable):
@@ -229,11 +236,15 @@ class NodeStatus:
     discovered: tuple[DiscoveredModel, ...] = ()
     completion_stale: bool = False
     observation: dict | None = None
+    release: str | None = VERSION
 
     @classmethod
     def decode(cls, value):
-        if value["version"] != 1:
+        if type(value["version"]) is not int or value["version"] != WORKER_PROTOCOL:
             raise ValueError("Unsupported worker protocol.")
+        release = value.get("release")
+        if release is not None:
+            version_parts(release)
         name, busy = value["name"], tuple(value["busy"])
         readings = tuple(value[key] for key in ("ram", "vram", "cpus"))
         if (not isinstance(name, str) or not name.isprintable() or not 1 <= len(name) <= 100
@@ -268,10 +279,10 @@ class NodeStatus:
         return cls(node_id(value["ident"]), name, offers, warm, busy, *readings, failed,
                    voices, TtsDefaults.decode(defaults) if defaults is not None else None, editable,
                    model_defaults, model_editable, tuple(DiscoveredModel.decode(item) for item in discovered),
-                   completion_stale, observation)
+                   completion_stale, observation, release)
 
     def encode(self):
-        value = {"version": 1, **asdict(self)}
+        value = {"version": WORKER_PROTOCOL, **asdict(self)}
         if not self.completion_stale:
             del value["completion_stale"]
         if self.observation is None:
@@ -417,11 +428,15 @@ class NodeClient:
 
     def status(self, **limits):
         try:
-            result = NodeStatus.decode(self.request("GET", "/status", **limits))
+            value = self.request("GET", "/status", **limits)
+            if node_id(value["ident"]) != self.ident:
+                raise WorkerUnavailable("The worker identity does not match the approved node.")
+            version = value["version"]
+            if type(version) is int and 0 < version <= 65535 and version != WORKER_PROTOCOL:
+                raise WorkerIncompatible(version)
+            result = NodeStatus.decode(value)
         except (KeyError, ValueError, TypeError, AttributeError):
             raise WorkerUnavailable("The worker returned incompatible capabilities.") from None
-        if result.ident != self.ident:
-            raise WorkerUnavailable("The worker identity does not match the approved node.")
         return result
 
     def save_tts_defaults(self, revision, choice):

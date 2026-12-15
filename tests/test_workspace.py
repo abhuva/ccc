@@ -3298,6 +3298,10 @@ views:
             return voice.open;
         })()"""))
         self.assertTrue(open_panel("Nodes"))
+        node["versions"] = [{"protocol": 1, "state": "older", "release": "0.0.1"}]
+        wait_for("document.querySelector('.machine .machine-versions')?.textContent.includes('update available')")
+        node["versions"] = [{"protocol": 2, "state": "incompatible"}]
+        wait_for("document.querySelector('.machine .machine-versions')?.textContent.includes('routing blocked')")
         self.assertTrue(javascript("!document.querySelector('#workspace-sidebar').hidden"))
         wait_for("document.querySelector('.machine [aria-label=\"CPU utilization\"]')?.getAttribute('aria-valuenow') === '12'")
         javascript("window.fixtureCard = document.querySelector('.machine'); true")

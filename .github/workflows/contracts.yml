@@ -32,6 +32,8 @@ jobs:
         run: node --version
       - name: Verify the locked environment
         run: uv sync --locked
+      - name: Check release metadata, updates and rollback
+        run: uv run --locked python -m unittest discover -s tests -p test_deploy.py -v
       - name: Verify claims, resources and delayed results
         run: uv run --locked python -m unittest discover -s tests -p test_harness_contract.py -v
       - name: Verify Markdown Bases indexing and queries
