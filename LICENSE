@@ -1,0 +1,40 @@
+Chaos Control Center (CCC) license map
+Copyright 2026 Marc Bielert
+
+Software · MPL-2.0
+
+This Source Code Form is subject to the terms of the Mozilla Public
+License, v. 2.0. If a copy of the MPL was not distributed with this
+file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+This notice applies to Marc's original software in src/, scripts/, tests/,
+integrations/, android/, .github/workflows/, root launchers and build
+configuration, including runtime prompts and original executable examples
+in the documentation. See LICENSES/MPL-2.0.txt. When distributing covered
+files, keep the notices and make the covered source, including changes to
+those files, available under the MPL. Separate files in a larger work can
+have other terms. See https://www.mozilla.org/en-US/MPL/2.0/FAQ/.
+
+Documentation · CC BY-SA 4.0
+
+Marc's original prose and diagrams in README.md, docs/, AGENTS.md,
+.agents/skills/, CCC-IMPLEMENTATION.md and THIRD_PARTY.md are licensed
+under Creative Commons Attribution-ShareAlike 4.0 International.
+See LICENSES/CC-BY-SA-4.0.txt. When sharing, credit Marc Bielert,
+identify CCC and its source revision, link to the license, preserve
+applicable notices and indicate changes. Share adaptations under the same
+or a compatible license as permitted by the terms.
+https://creativecommons.org/licenses/by-sa/4.0/
+
+Exceptions and distribution
+
+Neither grant adds a personal-use or non-commercial restriction. Both
+cover only rights the author controls. Third-party works, quotations,
+slides, external API material, vendor code including local Trellis changes,
+generated dependency data, Gradle wrapper files and separately obtained
+assets retain their applicable terms. See THIRD_PARTY.md for the inventory.
+
+No single license is asserted for the application. No grant is made here
+for the combined Trellis and PyQt/WebEngine frontend as a whole. Rights
+to redistribute that combination and package-wide license metadata remain
+pending. The individual grants above do not resolve that question.
