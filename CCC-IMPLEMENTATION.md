@@ -91,7 +91,7 @@ Check the actual branch before relying on any paths below.
 
 ### 1. Inventory and protect compatibility
 
-- [ ] Run the following against tracked files. Classify each group as
+- [x] Run the following against tracked files. Classify each group as
   presentation, live documentation, historical evidence, compatibility
   identity, generated content or third-party material. Keep a short record
   of exceptions in the handoff. Repeat the search when finished.
@@ -101,7 +101,7 @@ git grep -n -i -E 'voice[ _-]?harness|abhuva\.github\.io|github\.com/abhuva/' --
 git ls-files | Select-String 'AGENTS|SKILL|README|\.github/|\.bat$|\.toml$|LICENSE|NOTICE'
 ```
 
-- [ ] Keep `voice_harness`, the `voice-harness` distribution, current CLI
+- [x] Keep `voice_harness`, the `voice-harness` distribution, current CLI
   entry points, `uv.lock` identities, environment variable names, service
   addresses, storage paths, keys, Android application IDs and installed
   project roots stable. Check `monitor_ipc.py`, `codex_bridge.py`,
@@ -109,13 +109,13 @@ git ls-files | Select-String 'AGENTS|SKILL|README|\.github/|\.bat$|\.toml$|LICEN
   `local_file_updates.py`, `phone_web/listen.js` and `workspace_kin_tell.py`.
   Preserve header names, proof inputs, MIME types, lock namespaces,
   browser receiver IDs and existing Office PC SSH paths.
-- [ ] Identify Qt application or organization names used for persisted
+- [x] Identify Qt application or organization names used for persisted
   settings separately from window titles. Check process detection and
   titles used by clients. Never perform a global rename.
 
 ### 2. Establish identity and development guidance
 
-- [ ] Rewrite the existing `README.md`. Keep one canonical README. Use this
+- [x] Rewrite the existing `README.md`. Keep one canonical README. Use this
   opening as the editorial baseline, with no paragraph about project origins.
 
 > # Chaos Control Center
@@ -133,7 +133,7 @@ git ls-files | Select-String 'AGENTS|SKILL|README|\.github/|\.bat$|\.toml$|LICEN
 > and portable data. Windows is the primary development platform today.
 > Linux is the intended future primary platform.
 
-- [ ] Follow with Monitor startup, useful workflows with the voice host
+- [x] Follow with Monitor startup, useful workflows with the voice host
   stopped, optional speech setup, documentation, development, licensing and
   repository policy. Preserve working setup commands. Suggested policy text
   follows.
@@ -143,44 +143,44 @@ git ls-files | Select-String 'AGENTS|SKILL|README|\.github/|\.bat$|\.toml$|LICEN
 > accept issues, pull requests or feature requests. I offer no support,
 > compatibility guarantees or release schedule.
 
-- [ ] Create `docs/vision.md` for current workflows, the cross-device
+- [x] Create `docs/vision.md` for current workflows, the cross-device
   workspace and the long-term Linux direction. Create `docs/principles.md`
   for boundaries, resource costs, portability, data longevity and decision
   criteria. Link both from the README, docs map, design and agent guide.
-- [ ] Rewrite `AGENTS.md` so every workflow follows ADR-082. Keep the
+- [x] Rewrite `AGENTS.md` so every workflow follows ADR-082. Keep the
   concrete voice, provider, authority, history, delivery, private-data,
   accessible status, cancellation, test isolation and CodeRabbit rules.
   Explicitly separate future direction from current implementation scope.
   Review `.agents/skills/verify-codex-session/SKILL.md`, tracked development
   prompts, CI and script guidance. Retain the session verification procedure.
   Do not change agent permissions, enabled tools or runtime prompts for branding.
-- [ ] Update `docs/README.md`, `docs/operations.md`, `docs/harness/README.md`,
+- [x] Update `docs/README.md`, `docs/operations.md`, `docs/harness/README.md`,
   `docs/harness/diagrams.md` and `docs/harness/review.md`. Show the five
   responsibilities in ADR-082, a local workflow and a remote example.
   Show who owns data, cancellation and reconnection. Keep specialized
   voice and Codex guides, existing anchors and historical ADRs intact.
   Keep `stack.md` a proposal. Mark current behavior, target and outstanding
   verification separately.
-- [ ] Update `zensical.toml` title, description, navigation, repository and
+- [x] Update `zensical.toml` title, description, navigation, repository and
   Pages links. Use the target URLs in the candidate branch and coordinate
   publication with the rename. Review frontmatter and all external references.
   Keep generated `site/` out of Git. Verify ADR-082 remains indexed once.
 
 ### 3. Apply visible branding
 
-- [ ] Change the description in `pyproject.toml` and review package
+- [x] Change the description in `pyproject.toml` and review package
   metadata. Add `Start CCC.bat` as the preferred desktop entry point.
   Preserve `Start Monitor.bat` and `Start Voice Harness.bat` as working
   entry points using the same launch path. Avoid duplicate startup,
   changed flags, swallowed failures or a new speech dependency.
-- [ ] Use **CCC Monitor** for product-qualified workspace titles and
+- [x] Use **CCC Monitor** for product-qualified workspace titles and
   **Chaos Control Center** for the product. Review `scripts/start.ps1`,
   `__main__.py`, `workspace_app.py`, `workspace_window.py`, `window.py`,
   `monitor_app.py`, `workspace_web/index.html`, process panels, phone
   HTML, CLI help, error text and accessibility labels under
   `src/voice_harness/`. Keep the workspace uncluttered and retain the
   actual feature names used in navigation.
-- [ ] Audit `integrations/`, `android/` and scripts for operator-visible
+- [x] Audit `integrations/`, `android/` and scripts for operator-visible
   wording versus machine-parsed strings. Update source templates alongside
   generated labels when applicable. Preserve provider behavior, command
   syntax, status interpretation, protocol compatibility and attribution.
@@ -188,22 +188,22 @@ git ls-files | Select-String 'AGENTS|SKILL|README|\.github/|\.bat$|\.toml$|LICEN
 
 ### 4. License original work and identify exceptions
 
-- [ ] Inventory provenance and distribution boundaries before applying
+- [x] Inventory provenance and distribution boundaries before applying
   license metadata. Check source, docs, embedded examples, generated files,
   bundled assets, optional downloads and dependencies. Separate code Marc
   can license from material governed by others.
-- [ ] Preferred split for original work is [MPL 2.0](https://www.mozilla.org/en-US/MPL/2.0/)
+- [x] Preferred split for original work is [MPL 2.0](https://www.mozilla.org/en-US/MPL/2.0/)
   for software and [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)
   for documentation. Marc's personal use does not add a commercial-use ban
   to these terms. Explain file-level sharing for covered code and attribution
   and share-alike for adapted documentation. See the [Mozilla FAQ](https://www.mozilla.org/en-US/MPL/2.0/FAQ/)
   and [Creative Commons software guidance](https://creativecommons.org/faq/).
-- [ ] Provide a root license map, official unabridged texts under
+- [x] Provide a root license map, official unabridged texts under
   `LICENSES/`, appropriate notices for covered source and a third-party
   inventory. Link these from the README and docs. Check the contents of
   built packages, including license files and notices. Avoid claiming a
   single license for the combined application.
-- [ ] Preserve the bundled Trellis terms including local modifications in
+- [x] Preserve the bundled Trellis terms including local modifications in
   `src/voice_harness/workspace_web/vendor/`, plus Lucide and MapLibre notices.
   Review [PyQt licensing](https://www.riverbankcomputing.com/software/pyqt/intro),
   WebEngine and distribution of the frontend together with Trellis.
@@ -286,17 +286,84 @@ and a disposable conversation.
 
 ### 6. Finish the overnight branch
 
-- [ ] Keep commits small, grouped by documentation, branding and tests,
+- [x] Keep commits small, grouped by documentation, branding and tests,
   licensing, and rollout guidance. Review staged paths and diffs. Keep
   keys, private files, models, builds, caches and test logs out of Git.
-- [ ] Record the branch, base and final hashes, changed surfaces, retained
+- [x] Record the branch, base and final hashes, changed surfaces, retained
   identifiers, license exceptions, commands, results, skips and remaining
   operator checks in the session summary. Update the checklist with actual
   outcomes. Leave a clean worktree for review.
-- [ ] If instructed to publish the implementation branch, push its own
+- [x] If instructed to publish the implementation branch, push its own
   name and verify the remote hash. No force push, PR, merge to main,
   repository administration or deployment is implied by the plan push.
   Keep the original plan branch available if using a separate worktree.
+
+## Stage 1 results · 15 December 2026
+
+Branch `ccc/implementation-plan` started from the published plan
+`d689e73a5ff47089c8d1ea75518e712a3ad6a600` (project base `ce16314`).
+Documentation and guidance are in `96d7ec5`, launchers, clients and fixtures
+in `27e86c1`, and the license map and packaging in `5bdaa77`. The handoff
+commit completes the candidate. Compare `git rev-parse HEAD` with
+`git ls-remote origin refs/heads/ccc/implementation-plan` for the published tip.
+
+### Inventory and exceptions
+
+Repeated the tracked-file searches in section 1. Presentation changes cover
+Monitor, the classic desktop, CLI messages, processes, browser phone,
+Android phone service errors and Hannah integration labels and templates.
+The live guides and Zensical configuration use the target identity.
+Historical decisions retain their original wording. The project site and
+repository links target cutover. Generated site, builds and logs stay local.
+
+- Kept the distribution, imports, entry points, lockfile, subprocess patterns,
+  environment variables, service addresses, proof bytes, headers, review
+  media type, IPC and document lock names. The launcher paths retain their
+  original Monitor switch or default dispatch. Qt display names and titles
+  changed. No settings organization or application key changed.
+- Kept session receipt origins on the wire and translated the system badge
+  in both clients. Preserved storage, browser receiver keys, Android IDs,
+  Office roots, SSH location, registered project and scheduled task examples.
+  No runtime prompt, authority, CI trigger or installed service change.
+- See [LICENSE](LICENSE) and [THIRD_PARTY.md](THIRD_PARTY.md). Preserved
+  the official [MPL text](https://www.mozilla.org/media/MPL/2.0/index.815ca599c9df.txt)
+  and [CC text](https://creativecommons.org/licenses/by-sa/4.0/legalcode.txt)
+  byte for byte. Vendor files and notices remain unchanged. The combined
+  Trellis, PyQt and WebEngine distribution decision and package-wide license
+  declaration remain open. No binary publication.
+
+### Synthetic verification
+
+Used the commands in section 5 with a fresh Windows environment, CPython
+3.14.9 and Node 24.14.1. Locked Monitor sync and binary phone dependencies
+succeeded. Added `tzdata` only to the test environment after the daylight
+saving case skipped. Reran Bases successfully. Fixed launcher fixture
+decoding of the localized Windows pause prompt and checked the rerun log.
+
+| Check | Result |
+|---|---|
+| Targeted `scripts/test.ps1` | All 22 groups succeeded. Launcher, window, Monitor, phone, sessions, harness contract, node placement, review, process monitor, Bases, four Hannah modules including Node, five workspace and three Codex browser shards. Rechecked changed receipt and accessibility cases. Two Codex platform skips. |
+| `scripts/test-all.ps1` | Exit 0 across 40 modules in 46 groups. 535 cases, 524 passed, 11 skipped, zero failures. Eight opt-in installed-model checks including OCR, two symlink tests without Windows privileges and one POSIX permissions case skipped. |
+| Behavior | Disposable checkout with spaces, single invocation and failure status, embedded workspace without speech assets, layout and navigation, reconnect and pending approvals, isolated edits to the same file, duplicate suppression, cancellation and routing passed. Two scans and queries preserved the Markdown and Bases files byte for byte, including Unicode, a custom YAML field and a relative link. |
+| `python -m voice_harness.code_graph --check HEAD` | At `5bdaa77`, 231 files, zero findings, no incomplete core. |
+| `uv lock --check` and `uv build --wheel --out-dir var/ccc-wheel` | Passed. Build backend minimum raised for standard license file metadata. Checked three entry points, all 318 tracked source and asset files including vendor notices, four license documents and absence of an aggregate license claim. |
+| `zensical build --clean` | Used `uv venv --python 3.13 var/docs-venv` and `uv pip install --python var/docs-venv/Scripts/python.exe -r requirements-docs.txt`. Verified index, all 97 pages, internal links, fragments, canonical paths, navigation including ADR-082 once, repository paths and license links. Six diagrams rendered in headless Edge with local pages served under `/ccc/`. Live GitHub metadata requests were blocked during the preview. |
+| Repository | Reviewed staged paths and ran `git diff --check` across the candidate. No installed state, secrets, generated packages or test logs included. |
+
+### Outstanding verification
+
+- Android changed one error string. The Gradle wrapper stopped before
+  compilation because Java is unavailable. No Android SDK or disposable
+  emulator was available. Run the JDK 17 builds and alarm fixture in
+  `.github/workflows/contracts.yml` on a provisioned runner. Linux contract
+  checks also remain pending because this Windows machine lacks WSL and
+  a Linux container runtime. A branch push does not run the main workflows.
+- Follow the live acceptance in section 5 after coordination. Check the
+  installed shortcuts, layouts, same-session recovery, phone identity,
+  worker inventory, versions and reconnect without duplicate starts.
+  No live provider, private data, device, model or Office service exercise.
+  Verify live Pages and repository links during cutover. No rename,
+  administration, deployment or Stage 2 migration was performed.
 
 ## Coordinated GitHub cutover
 
