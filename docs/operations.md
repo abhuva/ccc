@@ -798,8 +798,9 @@ Use **Detail** to cycle between **Full** (default), **Simplified** and
 **None**. Simplified rows show **Thinking** or **Tool call**. Expand a row
 for available reasoning summaries, command output and file changes. None
 hides activity rows. Messages and pending requests stay visible. Monitor
-shows up to eight recent turns and limits oversized activity details.
-Codex keeps the full conversations in its CLI profile.
+shows up to eight recent turns. Messages appear in full as they arrive
+and when you reopen a session. Long tool output and reasoning summaries
+can still be shortened. Codex keeps the full conversation in its CLI profile.
 
 Hover over or click the machine and folder labels to check the execution
 host, path and Git branch. Local sessions can open the folder in Explorer.
@@ -818,6 +819,11 @@ If startup fails, check `var/codex-startup.log` and try **Refresh hosts and
 models**. After a CLI or service update, let turns finish, restart the
 service on that machine and reopen existing panels. In a new panel,
 **Refresh hosts and models** reloads the catalog.
+
+If a reply still ends with `[Display limit reached]`, check which machine
+hosts the session. Closing Monitor leaves the Codex service running.
+Once all turns finish, restart that service and reopen the session to
+reload the saved reply without resending the prompt.
 
 ### Agent Skills
 

@@ -43,6 +43,16 @@ IMAGE_URL = ("data:image/png;base64,"
 
 
 class CodexProtocolTests(unittest.TestCase):
+    def test_message_deltas_continue_beyond_the_activity_limit(self):
+        turn = turn_view({"id": "turn", "status": "inProgress"})
+        chunks = ["a" * 5999, "bc", "\n\nFinal paragraph ✓"]
+        for chunk in chunks:
+            update_delta(turn, "item/agentMessage/delta", {"itemId": "reply", "delta": chunk})
+            update_delta(turn, "item/commandExecution/outputDelta", {"itemId": "tool", "delta": chunk})
+        reply, tool = turn_snapshot(turn)["items"]
+        self.assertEqual(reply["text"], "".join(chunks))
+        self.assertTrue(tool["text"].endswith("[Display limit reached]"))
+
     def test_summary_deltas_keep_index_order_until_the_completed_item(self):
         turn = turn_view({"id": "turn", "status": "inProgress"})
         for index, delta in [(1, "Second"), (0, "Fir"), (0, "st"), (1, " section")]:
@@ -779,7 +789,7 @@ class CodexTests(unittest.TestCase):
         self.assertEqual(self.request("GET", route, key="x" * 43, server=self.service)[0], 403)
         self.assertEqual(self.request("GET", route, key=self.service.remote.key, server=self.service.remote)[0], 404)
         self.assertEqual(self.request("GET", base, key="unauthorized")[0], 403)
-        first = {"id": uuid4().hex, "text": "First fixture"}
+        first = {"id": uuid4().hex, "text": "First fixture: Long reply"}
         second = {"id": uuid4().hex, "text": "Second fixture"}
         self.assertEqual(self.request("PUT", a + "/send", first)[0], 202)
         self.assertEqual(self.request("PUT", b + "/send", second)[0], 202)
@@ -805,6 +815,8 @@ class CodexTests(unittest.TestCase):
             completed = self.until(reconnected, lambda state: not state["session"]["active"])
             interrupted = self.until(other, lambda state: not state["session"]["active"])
             self.assertIn("Fixture **reply**", json.dumps(completed))
+            reply = next(item["text"] for item in completed["turns"][-1]["items"] if item["id"] == "reply")
+            self.assertTrue(reply.endswith("**End of long reply**"))
             self.assertEqual(interrupted["turns"][-1]["status"], "interrupted")
         idle = self.monitor.codex.local_processes()["sessions"]
         self.assertEqual({process["pid"] for process in idle}, live_pids)
@@ -822,7 +834,8 @@ class CodexTests(unittest.TestCase):
         with patch("voice_harness.codex_bridge.PORT", restarted.server_port):
             with self.response("GET", a + "/events") as stream:
                 recovered = self.until(stream, lambda state: state["turns"])
-                self.assertIn("Fixture **reply**", json.dumps(recovered))
+                restored = next(item["text"] for item in recovered["turns"][-1]["items"] if item["id"] == "reply")
+                self.assertEqual(restored, reply)
             self.assertEqual(self.request("PUT", a + "/send", first)[0], 202)
             with self.response("GET", empty + "/events") as stream:
                 self.assertEqual(self.until(stream, lambda state: not state["loading"])["turns"], [])
@@ -1475,7 +1488,7 @@ class CodexTests(unittest.TestCase):
         self.assertTrue(javascript(f"{badge}.offsetWidth === {badge}.offsetHeight"))
         ready_color = javascript(f"getComputedStyle({badge}).backgroundColor")
         prompt = ("Switch to full fixture (https://example.test/pull/10). "
-                  "(https://example.test/wiki/Topic_(example)).")
+                  "(https://example.test/wiki/Topic_(example)). Long reply")
         javascript(f"document.querySelector('.codex-chat textarea').value = {json.dumps(prompt)};"
                    "document.querySelector('.codex-chat button.primary').click()")
         wait_for("document.querySelector('.codex-approval')?.textContent.includes('fixture command')")
@@ -1529,6 +1542,9 @@ class CodexTests(unittest.TestCase):
         self.assertTrue(javascript("!!document.querySelector('.codex-approval button:enabled')"))
         javascript("document.querySelector('.codex-approval button').click()")
         wait_for("document.querySelector('.codex-assistant .message-markdown strong')?.textContent === 'reply'")
+        reply_end = ("document.querySelector('.codex-assistant .message-markdown')"
+                     ".innerText.trim().endsWith('End of long reply')")
+        self.assertTrue(javascript(reply_end))
         self.assertEqual(javascript("[...document.querySelectorAll('.codex-user a')].map(link => link.textContent)"),
                          ["https://example.test/pull/10", "https://example.test/wiki/Topic_(example)"])
         self.assertEqual(javascript("[...document.querySelectorAll('.codex-assistant a[href]')].map(link => link.href)"),
@@ -1595,6 +1611,7 @@ class CodexTests(unittest.TestCase):
         window.web_view.reload()
         wait_for(f"!window.codexFixtureBeforeReload && {detail}?.textContent === 'Detail · Simplified'"
                  " && !!document.querySelector('.codex-assistant .message-markdown strong')", 10)
+        self.assertTrue(javascript(reply_end))
         self.assertIn(base_commit, javascript(f"{worktree}.title"))
         remote_view = "document.querySelector('[data-trellis-part=surface][data-view=remote]')"
         wait_for(f"{remote_view}?.querySelector('.codex-stage').textContent === 'Ready'")

@@ -1,8 +1,9 @@
-"""Reduce Codex events to the bounded, displayable part of a conversation."""
+"""Keep full messages and bounded activity for recent Codex turns."""
 
 MAX_TURNS = 8
 MAX_ITEMS = 48
 MAX_TEXT = 6000
+MESSAGE_KINDS = ("user", "assistant")
 DELTAS = {
     "item/agentMessage/delta": ("assistant", "Codex"),
     "item/reasoning/summaryTextDelta": ("reasoning", "Reasoning summary"),
@@ -64,8 +65,10 @@ def put_item(turn, ident, kind, title, text, status, *, image_count=0):
         turn["summaries"].pop(ident, None)
     else:
         text = text or previous.get("text", "")
+    if kind not in MESSAGE_KINDS or not isinstance(text, str):
+        text = bounded(text)
     items[ident] = {"id": ident, "kind": kind, "title": bounded(title)[:400],
-                    "text": bounded(text), "status": status}
+                    "text": text, "status": status}
     if image_count:
         items[ident]["imageCount"] = image_count
 
@@ -85,7 +88,7 @@ def update_delta(turn, method, params):
     kind, title = DELTAS[method]
     previous = turn["items"].get(ident, {})
     before = previous.get("text", "")
-    if len(before) <= MAX_TEXT:
+    if kind in MESSAGE_KINDS or len(before) <= MAX_TEXT:
         if kind == "reasoning":
             sections = turn["summaries"].setdefault(ident, {})
             index = params["summaryIndex"]

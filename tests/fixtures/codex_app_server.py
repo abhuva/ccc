@@ -34,6 +34,8 @@ def complete(status):
                  "| Note | Status |\n| --- | ---: |\n| [[Fixture Notes|Read the note]] | **Ready** |\n\n"
                  "[Details](<Fixture Notes.md#Details>) and [[#Fixture heading|Jump to heading]].\n\n"
                  "<img src=x>")
+        if "Long reply" in prompt:
+            reply += "\n\n" + "Long message. " * 600 + "\n\n**End of long reply**"
         if "Background result" in prompt:
             turn["items"].append({"type": "agentMessage", "id": "early", "text": "Early progress " * 900})
             reply += "\nFinal verification passed."

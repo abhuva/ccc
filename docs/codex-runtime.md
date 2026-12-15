@@ -122,8 +122,9 @@ session ID and base commit.
 
 The service writes thread references, settings, and submission receipts in
 `var/codex-sessions/` on the execution host. Codex stores the full transcript
-in its CLI profile. Monitor displays up to eight recent turns with bounded
-activity details. It shows reasoning summaries supplied by the CLI.
+in its CLI profile. Monitor displays full messages for up to eight recent
+turns. Activity details, including tool output and CLI reasoning summaries,
+remain bounded.
 
 After service restart, the session loads available history and reports a
 turn interrupted by shutdown. The operator checks the outcome before sending
@@ -152,7 +153,9 @@ or select `test_codex.py` with the Monitor runtime, `-RequireBrowser` and
 `-ShardCount 3` for shards 1 through 3. A synthetic App Server exercises
 startup, concurrent sessions, remote scope, approval and question handling,
 replies, duplicate rejection, Stop and recovery. WebEngine fixtures drive
-the composer, folder picker, transcript and panel reconnects. Disposable
+the composer, folder picker, transcript and panel reconnects. They check
+the last paragraph of a long reply before and after reload. The service
+fixture compares the complete reply across a restart. Disposable
 repositories cover independent staging, cleanup safeguards and history.
 
 ### Installed acceptance
