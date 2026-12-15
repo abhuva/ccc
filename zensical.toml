@@ -105,6 +105,7 @@ nav = [
         { "079 · Local Kindroid intents" = "adr/079-local-kindroid-intents.md" },
         { "080 · Kin Tell report management" = "adr/080-kin-tell-operator.md" },
         { "081 · Durable work and receipts" = "adr/081-durable-operator-intent.md" },
+        { "082 · Chaos Control Center" = "adr/082-personal-computing-environment.md" },
     ] },
 ]
 

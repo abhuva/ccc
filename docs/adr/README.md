@@ -2,7 +2,7 @@
 kind: index
 scope: voice-harness
 status: current
-reviewed: 2026-12-13
+reviewed: 2026-12-15
 ---
 
 # Architecture decisions
@@ -88,3 +88,4 @@ reviewed: 2026-12-13
 | [ADR-079 Execute live Kindroid intents locally](079-local-kindroid-intents.md) | Accepted |
 | [ADR-080 Manage Kin Tell at the report owner](080-kin-tell-operator.md) | Accepted |
 | [ADR-081 Bind operator intent to durable work and receipts](081-durable-operator-intent.md) | Accepted |
+| [ADR-082 Chaos Control Center as a personal computing environment](082-personal-computing-environment.md) | Accepted |
