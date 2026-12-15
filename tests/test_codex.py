@@ -739,6 +739,37 @@ class CodexTests(unittest.TestCase):
         with self.response("GET", f"/v1/sessions/{session['id']}/events", key=key, server=service) as stream:
             self.assertEqual(self.until(stream, lambda _: True)["session"], session)
 
+    def test_reply_and_questions_remain_bound_to_one_active_turn(self):
+        path, _ = self.create("/api/codex/local/sessions")
+        prompt = {"id": uuid4().hex, "text": "Start"}
+        self.assertEqual(self.request("PUT", path + "/send", prompt)[0], 202)
+        reply = {"id": uuid4().hex, "text": "Ask me", "activeRequest": prompt["id"]}
+        with self.response("GET", path + "/events") as stream:
+            live = self.until(stream, lambda state: state["approvals"])
+            self.assertTrue(live["canSteer"])
+            approval = live["approvals"][0]["id"]
+            self.assertEqual(self.request("PUT", path + "/steer", dict(reply, activeRequest=uuid4().hex))[0], 409)
+            self.assertEqual(self.request("PUT", path + "/steer", reply)[0], 202)
+            self.assertEqual(self.request("PUT", path + "/steer", reply)[0], 409)
+            waiting = self.until(stream, lambda state: state["session"].get("waitingForInput"))
+            question = waiting["approvals"][-1]["id"]
+        with self.response("GET", path + "/events") as stream:
+            state = self.until(stream, lambda state: state["approvals"])
+            self.assertEqual(state["approvals"][-1]["id"], question)
+            self.assertEqual(state["activeRequest"], prompt["id"])
+            answer = {"id": question, "answers": ["Yes", "Done"]}
+            self.assertEqual(self.request("PUT", path + "/approve", {"id": question, "decision": "accept"})[0], 409)
+            self.assertEqual(self.request("PUT", path + "/answer", dict(answer, id=approval))[0], 409)
+            self.assertEqual(self.request("PUT", path + "/answer", dict(answer, answers=["Maybe", "Done"]))[0], 409)
+            self.assertEqual(self.request("PUT", path + "/answer", answer)[0], 202)
+            self.assertEqual(self.request("PUT", path + "/answer", answer)[0], 409)
+            decision = {"id": approval, "decision": "accept"}
+            self.assertEqual(self.request("PUT", path + "/approve", decision)[0], 202)
+            done = self.until(stream, lambda state: not state["session"]["active"])
+            self.assertEqual(done["turns"][-1]["status"], "completed")
+            self.assertFalse(done["canSteer"])
+            self.assertEqual(self.request("PUT", path + "/steer", dict(reply, id=uuid4().hex))[0], 409)
+
     def test_multiple_sessions_approvals_stop_and_reconnect(self):
         base = "/api/codex/local/sessions"
         a, _ = self.create(base)
@@ -1486,6 +1517,15 @@ class CodexTests(unittest.TestCase):
         self.assertFalse(javascript(visible_activity))
         self.assertEqual(javascript("document.querySelector('.codex-user .message-markdown').innerText"),
                          prompt)
+        self.assertTrue(javascript("!!document.querySelector('.codex-reply:enabled:not([hidden])')"))
+        javascript("document.querySelector('.codex-chat textarea').value = 'Ask me';"
+                   "document.querySelector('.codex-reply').click()")
+        wait_for(f"{stage}.textContent === 'Waiting for input'")
+        self.assertTrue(javascript("document.querySelector('.codex-question').textContent.includes('<b>both</b>')"))
+        javascript("document.querySelector('.codex-question select').value = 'Yes';"
+                   "document.querySelector('.codex-question input').value = 'Done';"
+                   "document.querySelector('.codex-approval:last-child button').click()")
+        wait_for(f"{stage}.textContent === 'Waiting for approval'")
         self.assertTrue(javascript("!!document.querySelector('.codex-approval button:enabled')"))
         javascript("document.querySelector('.codex-approval button').click()")
         wait_for("document.querySelector('.codex-assistant .message-markdown strong')?.textContent === 'reply'")
@@ -1583,7 +1623,9 @@ class CodexTests(unittest.TestCase):
             open_url.assert_called_once_with(QUrl.fromLocalFile(str(self.project.resolve())))
         javascript(f"{first_badge}.closest('[role=tab]').click()")
         wait_for(f"{usage}.querySelector('progress:not([hidden])')?.value === 72")
-        self.assertEqual(javascript("""Array.from(document.querySelector('.codex-actions').children, control =>
+        self.assertTrue(javascript("document.querySelector('.codex-reply').hidden"))
+        self.assertEqual(javascript("""Array.from(document.querySelector('.codex-actions').querySelectorAll(
+            ':scope > :not([hidden])'), control =>
             control.matches('.codex-activity-detail') ? 'Detail' :
             control.getAttribute('aria-label') || control.textContent.trim())"""),
                          ["Send", "Stop", "Attach images", "Model", "Reasoning effort", "Access",
@@ -1591,7 +1633,7 @@ class CodexTests(unittest.TestCase):
         self.assertTrue(javascript("""(() => {
             const toolbar = document.querySelector('.codex-actions');
             toolbar.style.width = '280px';
-            const rows = [...toolbar.children].map(control => {
+            const rows = [...toolbar.children].filter(control => !control.hidden).map(control => {
                 const { top, height } = control.getBoundingClientRect();
                 return top + height / 2;
             });

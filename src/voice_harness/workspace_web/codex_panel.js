@@ -104,6 +104,7 @@ function sessionStage({ session, loading, stopping, starting, approvals }) {
   if (session.deletionPending) return ["Conversation deletion pending", "warn"];
   if (session.archived) return ["Archived · Read-only history", ""];
   if (stopping) return ["Stopping…", "warn"];
+  if (session.waitingForInput) return ["Waiting for input", "warn"];
   if (approvals.length) return ["Waiting for approval", "warn"];
   if (starting) return ["Starting Codex…", "warn"];
   return session.active ? ["Running…", "warn"] : ["Ready", "good"];
@@ -266,6 +267,9 @@ export function codexPanel(request, stream, openCodexLink, openManager) {
       actions.setAttribute("aria-label", "Message controls");
       chat.append(actions);
       const send = button(actions, "Send", submit, true);
+      const reply = button(actions, "Reply", replyToTurn);
+      reply.classList.add("codex-reply");
+      reply.title = "Send text to the running turn";
       const stop = button(actions, "Stop", () => command("stop", { id: current.activeRequest }));
       const addMedia = button(actions, "+", () => picker.click());
       addMedia.classList.add("codex-add-media");
@@ -668,6 +672,34 @@ export function codexPanel(request, stream, openCodexLink, openManager) {
       function renderApprovals(requests) {
         reconcile(approvalBox, requests, approvals, item => item.id, item => {
           const node = element("section", "codex-approval");
+          if (item.questions) {
+            const fields = item.questions.map(question => {
+              const label = element("label", "codex-question", question.question);
+              const choices = question.options || [];
+              const field = element(choices.length && !question.isOther ? "select" : "input");
+              if (field.tagName === "SELECT") {
+                field.add(new Option("Choose an answer", ""));
+                for (const choice of choices) field.add(new Option(choice.label, choice.label));
+              }
+              label.append(field);
+              node.append(label);
+              for (const choice of choices) {
+                const line = element("div", "codex-option");
+                if (field.tagName === "INPUT")
+                  button(line, choice.label, () => { field.value = choice.label; field.focus(); });
+                else if (choice.description) line.append(element("strong", "", choice.label + " "));
+                line.append(document.createTextNode(choice.description || ""));
+                node.append(line);
+              }
+              return field;
+            });
+            button(node, "Submit answers", () => {
+              const missing = fields.find(field => !field.value.trim());
+              if (missing) return missing.focus();
+              command("answer", { id: item.id, answers: fields.map(field => field.value) });
+            });
+            return Object.assign(node, { controls: node.querySelectorAll("button, input, select") });
+          }
           node.append(element("strong", "", item.title), element("pre", "", item.text));
           const controls = item.decisions.map(value => button(node, value === "accept" ? "Approve once" : "Decline",
             () => command("approve", { id: item.id, decision: value })));
@@ -734,6 +766,8 @@ export function codexPanel(request, stream, openCodexLink, openManager) {
         const composerLocked = Boolean(readOnly || current?.session?.backgroundTask);
         setDisabled(composer, composerLocked);
         setDisabled(send, !online || composerLocked || busy || readingImages || current.loading || current.session.active);
+        setHidden(reply, !current?.canSteer);
+        setDisabled(reply, !online || composerLocked || busy || readingImages || !current?.canSteer || attachments.length > 0);
         const imageLimit = attachedCatalog?.imageAttachments?.count;
         setDisabled(addMedia, composerLocked || busy || readingImages || !imageLimit || attachments.length >= imageLimit);
         for (const row of previewRows.values()) setDisabled(row.removeButton, busy || readingImages);
@@ -741,16 +775,17 @@ export function codexPanel(request, stream, openCodexLink, openManager) {
           setDisabled(control, send.disabled || !attachedCatalog?.turnSettings || !attachedCatalog.models.length);
         setDisabled(stop, !online || busy || !current.activeRequest || current.stopping);
         for (const row of approvals.values())
-          for (const control of row.controls) setDisabled(control, !online || busy);
+          for (const control of row.controls) setDisabled(control, !online || busy || current.stopping);
       }
 
       async function command(action, data) {
         if (!online || busy) return false;
         busy = true;
-        feedback.textContent = "";
+        feedback.textContent = action === "steer" ? "Sending reply…" : action === "answer" ? "Sending answers…" : "";
         chatControls();
         try {
           await request(`${route}/${action}`, data);
+          if (!signal.aborted && (action === "steer" || action === "answer")) feedback.textContent = "Sent to Codex.";
           return true;
         } catch (error) {
           if (!signal.aborted) feedback.textContent = error.message;
@@ -758,6 +793,18 @@ export function codexPanel(request, stream, openCodexLink, openManager) {
         } finally {
           busy = false;
           if (!signal.aborted) chatControls();
+        }
+      }
+
+      async function replyToTurn() {
+        const text = composer.value;
+        if (reply.disabled || !text.trim()) return;
+        const activeRequest = current.activeRequest;
+        if (draft?.text !== text || draft.activeRequest !== activeRequest)
+          draft = { id: requestId(), text, activeRequest };
+        if (await command("steer", draft) && !signal.aborted) {
+          if (composer.value === text) composer.value = "";
+          draft = null;
         }
       }
 

@@ -4,44 +4,31 @@ description: Set up Monitor and see how voice, model workers, and coding session
 kind: index
 scope: voice-harness
 status: current
-reviewed: 2026-12-02
+reviewed: 2026-12-15
 ---
 
 # Voice Harness
 
-Voice Harness runs saved text and voice sessions on Windows. It can place
-speech recognition, synthesis, Jevos scoring, and text completion on the host
-or an approved Tailnet worker. Local models, Kindroid, and compatible APIs share
-the session workflow. Monitor brings the controls into a Trellis workspace.
-Codex sessions can run independently on this machine or a configured Office PC.
-Office Pi review handles selected committed files through its own job contract.
+Open **Start Monitor.bat** on Windows. The workspace can browse files,
+run Codex and manage imports while the voice host is stopped. For calls,
+install the [speech bundle](operations.md#windows-bundle), click **Stopped**
+to start the host, then choose a [session](operations.md#sessions-and-prompts)
+and open **Chat → Kindroid Hannah**.
 
-## Get started
+## Find a workflow
 
-- [Install and make a call](operations.md#windows-bundle) with the Windows speech bundle.
-- [Find the workspace panels and their controls](operations.md#desktop-window).
-- [Browse folders and files in Monitor](operations.md#file-explorer).
-- [OCR a PDF or image in Monitor](operations.md#ocr-a-pdf-or-image).
-- [Query Markdown frontmatter with Bases](operations.md#bases).
-- [Compare Bases behavior with Obsidian](bases-parity.md).
-- [Explore a committed code graph](operations.md#code-graph).
-- [Capture ideas and manage tasks in Monitor](operations.md#task-planning).
-- [Collect and review personal tasks in Hannah Tasks](operations.md#hannah-tasks).
-- [Set and manage phone alarms with Hannah](operations.md#hannah-alarms).
-- [Run Hannah's tools locally and send optional context reports](hannah-tools.md).
-- [Pull and read Supernote notebooks in Monitor](operations.md#import-a-supernote-notebook).
-- [Save workspaces, navigate the map, and customize themes](operations.md#named-workspaces).
-- [Connect and monitor Hermes chat](operations.md#hermes-chat).
-- [Run Codex sessions on this machine or Office PC](operations.md#codex-sessions).
-- [Browse discovered Agent Skills](operations.md#agent-skills).
-- [Choose a TTS model or clone a voice](operations.md#tts-and-voice-cloning) using local recordings.
-- [Adjust voice interruption](operations.md#during-a-call) or recover an uncertain delivery.
-- [Monitor nodes, resources, and live work](operations.md#monitor) or [configure Jevos](operations.md#jevos).
-- [Inspect local harness processes and their resource readings](operations.md#processes).
-- [Use a phone over Tailscale](operations.md#phone-calls).
-- [Create sessions and model profiles](operations.md#reply-profiles) or [place models on another node](operations.md#model-routing).
-- [Run text completion](operations.md#text-completion) on this machine or an approved Tailnet worker.
-- [Review committed code and documentation on Office PC](operations.md#office-pi-review).
+| Task | Guides |
+|---|---|
+| Set up Monitor | [Launch and connect](operations.md#monitor) · [Sidebar and Dock](operations.md#sidebar-navigation) · [Workspaces](operations.md#named-workspaces) · [Themes](operations.md#color-themes) |
+| Talk or type | [Profiles](operations.md#reply-profiles) · [Call controls and delivery recovery](operations.md#during-a-call) · [Android](operations.md#use-kindroid-hannah-on-android) · [Browser phone](operations.md#browser-phone-calls) |
+| Configure speech | [Memory](operations.md#memory-settings) · [Recognition](operations.md#fluid-speech-pro-on-vulkan) · [Voices and cloning](operations.md#tts-and-voice-cloning) |
+| Use Hannah | [Tools and Kin Tell](hannah-tools.md) · [Personal tasks](operations.md#hannah-tasks) · [Phone alarms](hannah-alarms.md) |
+| Plan and review work | [Inbox and Tasks](operations.md#task-planning) · [Code Graph](operations.md#code-graph) · [Office Pi review](operations.md#office-pi-review) |
+| Run agents | [Codex](operations.md#codex-sessions) · [Reply during a turn](operations.md#reply-during-a-codex-turn) · [Isolated worktrees](operations.md#codex-tasks-in-isolated-worktrees) · [Skills](operations.md#agent-skills) · [Hermes](operations.md#hermes-chat) |
+| Work with files | [Explorer and editors](operations.md#file-explorer) · [Bases](operations.md#bases) · [Compatibility](bases-parity.md) · [OCR](operations.md#ocr-a-pdf-or-image) · [Supernote](operations.md#import-a-supernote-notebook) |
+| Open media | [Web Viewer](operations.md#web-viewer) · [Music Player](operations.md#music-player) |
+| Run models and inspect activity | [Completion](operations.md#text-completion) · [JevOS](operations.md#jevos) · [Routing](operations.md#model-routing) · [Nodes](operations.md#nodes-and-activity) · [Processes](operations.md#processes) |
+| Maintain an installation | [Upgrade](operations.md#upgrade-and-verification) · [Backup](operations.md#session-storage-and-backup) · [Remote stops](operations.md#private-state-and-remote-stops) · [Verification](operations.md#verification) |
 
 ## How it works
 
@@ -60,6 +47,3 @@ Office Pi review handles selected committed files through its own job contract.
 - [Codex runtime](codex-runtime.md) describes session ownership, restart
   behavior, and the local and remote service boundaries.
 - [Decision records](adr/README.md) explain the architecture choices.
-
-See [verification](operations.md#verification) for the offline checks and physical
-device acceptance steps.

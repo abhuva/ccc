@@ -276,6 +276,16 @@ class CodexSessions:
             session.close()
 
 
+def valid_question(question):
+    if not isinstance(question, dict) or question.get("isSecret"):
+        return False
+    options = question.get("options")
+    return (all(isinstance(question.get(key), str) and question[key].strip() for key in ("id", "question"))
+            and (options is None or isinstance(options, list) and all(
+                isinstance(option, dict) and isinstance(option.get("label"), str) and option["label"].strip()
+                and isinstance(option.get("description", ""), str) for option in options)))
+
+
 class CodexSession:
     def __init__(self, owner, ident, record):
         self.owner, self.id, self.record = owner, ident, record
@@ -363,6 +373,8 @@ class CodexSession:
                     "access": self.allowed_access(), "active": self.active is not None}
             if self.record.get("backgroundTask"):
                 info["backgroundTask"] = True
+            if self.has_questions():
+                info["waitingForInput"] = True
             info.update(updated=self.record.get("updated", info["created"]), favorite=bool(self.record.get("favorite")),
                         done=bool(self.record.get("done")), archived=bool(self.record.get("archived")),
                         deleted=bool(self.record.get("deleted")), deletionPending=bool(self.record.get("deletionPending")),
@@ -375,12 +387,16 @@ class CodexSession:
                         info["worktree"][key] = worktree[key]
             return info
 
+    def has_questions(self):
+        return any("questions" in entry["view"] for entry in self.approvals.values())
+
     def runtime_process(self):
         with self.changed:
             rpc = self.rpc
             if self.record["scope"] != "local" or rpc is None or rpc.closed or rpc.process.poll() is not None:
                 return None
-            state = ("Waiting for approval" if self.approvals else "Running" if self.active
+            state = ("Waiting for input" if self.has_questions() else
+                     "Waiting for approval" if self.approvals else "Running" if self.active
                      else "Opening" if self.loading else "Idle")
             return {"pid": rpc.process.pid, "name": self.record["name"], "state": state,
                     "folder": Path(self.record["root"]).name, "branch": self.record["branch"]}
@@ -413,6 +429,7 @@ class CodexSession:
                     frame = {
                         "session": self.info(), "loading": self.loading,
                         "activeRequest": self.record["pending"],
+                        "canSteer": self.can_steer(),
                         "starting": bool(self.active and not self.active["id"]),
                         "stopping": bool(self.active and self.active["stopping"]),
                         "notice": self.record["notice"],
@@ -770,6 +787,52 @@ class CodexSession:
                     self.record["notice"] = bounded(str(exc))
                     self.signal()
 
+    def can_steer(self):
+        return bool(self.active and self.active["id"] and self.active["rpc"] and not self.active["stopping"]
+                    and not self.record.get("backgroundTask") and not self.closed and not self.read_only())
+
+    def steer(self, data):
+        text, ident = data.get("text"), data.get("id")
+        if (not isinstance(text, str) or not text.strip() or len(text) > MAX_TEXT
+                or not isinstance(ident, str) or not IDENT.fullmatch(ident)):
+            raise VoiceError("Enter a valid text reply.")
+        text.encode("utf-8")
+        with self.changed:
+            active = self.active
+            if not self.can_steer() or self.record["pending"] != data.get("activeRequest"):
+                raise VoiceError("That turn is no longer available for replies.")
+            # Claim once per live turn, including when the acknowledgement is lost.
+            replies = active.setdefault("replies", set())
+            if ident in replies:
+                raise VoiceError("Reply already submitted. Check the conversation.")
+            replies.add(ident)
+            rpc = active["rpc"]
+            params = {"threadId": self.record["thread"], "expectedTurnId": active["id"],
+                      "input": [{"type": "text", "text": text}]}
+        result = rpc.call("turn/steer", params)
+        if result.get("turnId") != params["expectedTurnId"]:
+            raise VoiceError("Codex did not confirm the intended turn. Check the conversation.")
+
+    def answer(self, data):
+        ident, answers = data.get("id"), data.get("answers")
+        with self.changed:
+            request = self.approvals.get(ident) if isinstance(ident, str) else None
+            if (not request or "questions" not in request["view"] or not self.active or self.active["stopping"]):
+                raise VoiceError("This question is no longer available.")
+            questions = request["view"]["questions"]
+            if not isinstance(answers, list) or len(answers) != len(questions):
+                raise VoiceError("Answer every question.")
+            result = {}
+            for question, answer in zip(questions, answers):
+                options = question.get("options")
+                if (not isinstance(answer, str) or not answer.strip() or len(answer) > MAX_TEXT
+                        or options and not question.get("isOther") and answer not in [o["label"] for o in options]):
+                    raise VoiceError("Enter a valid answer for each question.")
+                result[question["id"]] = {"answers": [answer]}
+            self.rpc.write({"id": request["rpc_id"], "result": {"answers": result}})
+            del self.approvals[ident]
+            self.signal()
+
     def approve(self, data):
         ident, decision = data.get("id"), data.get("decision")
         with self.changed:
@@ -815,6 +878,8 @@ class CodexSession:
                     rpc.write({"id": message["id"], "result": result}, wait=False)
                 elif method in APPROVALS:
                     self._approval(message["id"], method, params, display)
+                elif method == "item/tool/requestUserInput" and not self.record.get("backgroundTask"):
+                    self._questions(message["id"], params.get("questions"))
                 else:
                     reject_unsolicited(rpc, message)
             elif method in ("item/started", "item/completed"):
@@ -840,6 +905,18 @@ class CodexSession:
             else:
                 return
             self.signal()
+
+    def _questions(self, rpc_id, questions):
+        if (not isinstance(questions, list) or not 1 <= len(questions) <= 3
+                or len(json.dumps(questions, ensure_ascii=False)) > MAX_TEXT
+                or not all(valid_question(q) for q in questions)
+                or len({q["id"] for q in questions}) != len(questions)):
+            reject_unsolicited(self.rpc, {"id": rpc_id})
+            return
+        ident = uuid4().hex
+        self.approvals[ident] = {"rpc_id": rpc_id, "decisions": [],
+                                 "view": {"id": ident, "title": "Codex question", "decisions": [],
+                                          "questions": questions}}
 
     def _approval(self, rpc_id, method, params, turn):
         ident = uuid4().hex

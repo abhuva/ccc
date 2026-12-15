@@ -4,7 +4,7 @@ description: Recommended implementation order and acceptance criteria for Voice 
 kind: plan
 scope: harness
 status: proposal
-reviewed: 2026-12-05
+reviewed: 2026-12-15
 ---
 
 # Safety and verification roadmap
@@ -31,9 +31,9 @@ evidence format. [Agent safety review](agent-safety-practices.md) ·
 
 | Order | Work | Evidence to advance |
 |---|---|---|
-| 1. Map and verify the Monitor call journey | Add a short feature-map entry describing how the operator starts, reconnects to, and stops a call, and how to prove each stage. Reuse the Monitor reconnect fixture and the bounded Windows test runner with synthetic adapters and disposable state. | The same call ID remains active across reopening Monitor. The UI shows the host's current stage, Stop produces a durable terminal record, and another call can acquire the foreground slot. Capture a sanitized stage trace. Once stable, put the smallest repeatable scenario in Windows PR checks. |
+| 1. Verify the Trellis call journey | Exercise the [call and reconnect procedure](../operations.md#voice-and-phone-acceptance) with synthetic adapters and disposable state in the Windows suite. | The same call ID remains active across reopening Monitor. The UI shows the current host stage, Stop produces a durable terminal record, and another call can acquire the foreground slot. |
 | 2. Cover delivery recovery | Use the real persistence code and a fake provider. Start with cases around restart between confirmation and claim cleanup, duplicate submission, and late completion or cancellation. | Confirmation remains visible after restart, a repeated submission resolves to its saved receipt, and an uncertain effect stays available for operator review without a second send. Consider a small TLA+ model if the event-order table becomes hard to reason about. Turn useful counterexamples into implementation fixtures. |
-| 3. Enforce stable contracts | Add a narrow dependency check for the call and job core. Run the same behavior checks against current and replacement capability adapters, then prove a representative operator journey through the replacement. | The dependency check protects the relevant Qt, UI, and device boundaries. Both adapters meet the contract for success, failure, cancellation, terminal status, and late results. |
+| 3. Verify replacements | Keep the [Code Graph check](../operations.md#code-graph) in CI. Run the same behavior checks against current and replacement adapters and exercise a representative operator workflow. | Both adapters meet the contract for success, failure, cancellation, terminal status and late results. |
 | 4. Establish a performance baseline | Measure cold and warm runs on a named Windows host and model, with the call alone and with competing approved work. Reuse existing admission and profiler telemetry. | The baseline identifies the hardware, route, model, fixture, and measured call timings. Use the observed variation to set any later regression threshold. |
 
 [Current verification commands and installed acceptance](../operations.md#verification) ·
