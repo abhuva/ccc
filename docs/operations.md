@@ -2287,6 +2287,9 @@ from the repository root.
 Install `android/app/build/outputs/apk/debug/app-debug.apk` on the phone.
 Hosts that check session revisions require **Hannah 1.3.0 or later** for
 new calls and typed sends. Finish calls before upgrading either side.
+The separately built Hannah 1.2.2 used Android version code 6. The corrected
+1.3.0 build uses code 7. Check the installed version and the last distributed
+APK before choosing the next code, including builds made outside Git.
 Use the same signing key and install over the existing app (`adb install -r`
 with the APK path) to keep the host address and pending sends.
 If Android rejects the signature, stop and rebuild with the original key.
