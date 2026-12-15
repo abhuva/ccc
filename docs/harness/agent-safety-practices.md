@@ -4,7 +4,7 @@ description: Lydia Hallie's Claude Code safety practices and their application t
 kind: assessment
 scope: harness
 status: proposal
-reviewed: 2026-12-05
+reviewed: 2026-12-15
 ---
 
 # Safety practices for unattended agents
@@ -50,19 +50,17 @@ repository describes the underlying process isolation.
 
 ## How Voice Harness compares
 
-This assessment uses the code, fixture definitions, CI configuration, and
-documented pilot at revision `d50f002`. The WSL2 pilot is prior evidence for
-its specific environment. Native Windows enforcement and live Office PC
-deployment require evidence from those paths.
+The WSL2 pilot covers its specific environment. Native Windows enforcement
+and live Office PC deployment require evidence from those paths.
 [Harness design](README.md) · [Codex runtime](../codex-runtime.md)
 
 | Boundary | Existing protection | What to verify or improve |
 |---|---|---|
-| Operator and service authority | Codex's local listener proves its identity. Remote clients select configured project roots, with Full access separately enabled by the execution host. Model worker claims belong to the approved caller that reserved them. The background Codex path rejects interactive approval and settings changes. | Keep these decisions in the trusted service. Expose which execution policy was applied and why a request was refused. Reserve approval for an actual expansion of authority. [Service identity and job owners](../adr/049-authenticated-local-services.md) · [Codex access](../codex-runtime.md#connection-and-access) |
+| Operator and service authority | Codex's local listener proves its identity. Remote clients select configured project roots, with Full access separately enabled by the execution host. Model worker claims belong to the approved caller that reserved them. Background Codex sessions reject interactive replies, approvals and settings changes. | Keep these decisions in the trusted service. Expose which execution policy was applied and why a request was refused. Reserve approval for an actual expansion of authority. [Service identity and job owners](../adr/049-authenticated-local-services.md) · [Codex access](../codex-runtime.md#connection-and-access) |
 | Worktree and process isolation | A managed task gets its own worktree and branch at a recorded base. Background Codex requests workspace-write, disables command networking and optional integrations, and checks effective MCP configuration before the turn. Synthetic App Server fixtures verify the service contract. | A linked worktree shares Git metadata. The configured sandbox options and the protocol fixtures leave an evidence gap for actual Windows child processes, host-file reads, and outbound connections. Verify those effects on the installed path with synthetic fixtures. [Managed worktrees](../adr/042-codex-task-worktrees.md) · [Enclave pilot](../adr/043-pilot-enclave-codex.md) |
 | Whole-session isolation | The Enclave pilot checked a writable task worktree, read-only Git metadata, hidden synthetic host files, and restricted DNS. It initialized a signed-out App Server, then used a synthetic server to check reconnect, pending approval, Stop, and restoration. | The pilot is scoped to WSL2 and checks DNS resolution. A follow-up should verify actual outbound connection outcomes against a controlled endpoint and exercise the real background task entry point. [Pilot procedure](../codex-runtime.md#enclave-pilot) |
 | External effects and model data | Provider delivery has a durable claim before send. Uncertain delivery stays available for operator reconciliation. Routed task planning validates results on the host. Selecting a discovered offer authorizes transmission of the inbox note and planning prompt to approved nodes advertising that offer. | Treat data visibility and effect authority as separate controls. Model data leaves through the authorized request, so keep its destination and input scope visible and check that both stay fixed when the worker responds. [Delivery receipts](../adr/050-durable-session-receipts.md) · [Planning routes](../adr/055-routed-task-planning.md) |
-| Completion and acceptance | The task runner saves results to reviewable artifacts and puts patch and report tasks in **Needs review**. The PR workflow runs common headless contracts. | Attach any required acceptance check and its result to the revision or diff reviewed. Show failure, timeout, and missing evidence before acceptance. [Task verification](../operations.md#task-verification) · [Verification practices](verification-practices.md) |
+| Completion and acceptance | The task runner saves results to reviewable artifacts and puts patch and report tasks in **Needs review**. CI runs headless contracts, Windows offline fixtures and an Android alarm test. | Attach any required acceptance check and its result to the revision or diff reviewed. Show failure, timeout, and missing evidence before acceptance. [Task verification](../operations.md#task-verification) · [Verification practices](verification-practices.md) |
 
 ## Proposed first step
 

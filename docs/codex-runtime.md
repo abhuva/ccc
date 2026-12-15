@@ -4,7 +4,7 @@ description: Process ownership, transport, and restart behavior for Codex sessio
 kind: reference
 scope: codex
 status: current
-reviewed: 2026-12-02
+reviewed: 2026-12-15
 ---
 
 # Codex runtime
@@ -25,10 +25,10 @@ flowchart LR
 
 | Component | Responsibility |
 |---|---|
-| `workspace_web/codex_panel.js` | Create or attach to a session, display activity, and submit prompts, approval decisions, and Stop. |
+| `workspace_web/codex_panel.js` | Create or attach to a session, display activity, and send prompts, replies, answers, approvals and Stop. |
 | `workspace_web/codex_manager.js`, `codex_management.py` | Present saved sessions and checkout inventory, and coordinate confirmed local maintenance. |
 | `codex_bridge.py`, `codex_startup.py` | Relay authenticated workspace requests to the configured endpoint and share one bounded local startup attempt among panels. |
-| `codex_service.py`, `codex_sessions.py` | Authorize the selected scope and directory, admit one active turn per session, persist receipts, and address Stop or approval to the active request. |
+| `codex_service.py`, `codex_sessions.py` | Authorize the selected scope and directory, admit one active turn per session, persist receipts and bind replies, answers, approvals and Stop to live requests. |
 | `codex_rpc.py`, `codex_activity.py` | Discover the native CLI, supervise its stdio transport, and turn protocol events into a bounded view of the conversation. |
 
 ## Connection and access
@@ -50,10 +50,19 @@ flowchart LR
 
 The versioned API exposes `GET /v1/catalog`, `GET /v1/usage`, `GET /v1/sessions`, and
 `PUT /v1/sessions`. A session exposes `GET /v1/sessions/{id}/events` and
-`PUT` operations `send`, `send-media`, `stop`, and `approve` under that same session path.
+`PUT` operations `send`, `send-media`, `steer`, `answer`, `stop`, and `approve` under that same session path.
 The event stream is newline-delimited JSON. The first frame supplies current
 state and recent turns, and later frames update the transcript and approvals.
 Reconnecting opens a fresh stream with current state.
+
+When the stream advertises `canSteer`, Monitor can send text with the displayed
+`activeRequest` and a fresh reply ID. The service claims each ID once during
+that turn and binds `turn/steer` to the corresponding Codex `expectedTurnId`.
+The service never replays input after interruption. Interactive sessions also
+expose non-secret `item/tool/requestUserInput` questions in the pending
+requests list. The `answer` route maps ordered responses to the original
+question IDs. Approval decisions use the separate `approve` route. Resolution,
+turn termination and disconnect clear pending requests.
 
 The local listener exposes `GET /v1/manager` and per-session routes under
 `/v1/manager/{id}/` for worktree inspection, settings, removal, and deletion.
@@ -98,7 +107,7 @@ CPU, RAM, and VRAM on the execution machine. [Processes](operations.md#processes
 
 A panel holds a reference to its service and session. Saving a Monitor
 workspace saves those references. Closing a panel or window detaches its
-connection, so the turn and any pending approval remain with the service.
+connection. The service retains the turn, pending questions and approvals.
 The service gives each started or resumed session its own App Server
 subprocess. Several sessions can run in parallel, and sessions using the
 same directory share its working tree.
@@ -136,41 +145,34 @@ any clients configured with the previous key.
 
 ## Verification
 
-Run `.\scripts\test.ps1 -Pattern test_codex.py` for the synthetic App
-Server checks. They cover CLI discovery with a desktop PATH, startup and
-retry coordination, concurrent sessions, routing scope, approvals, Stop,
-turn settings, allowance, image payloads, and recovery across service restarts.
-Run the native fixture in the Monitor WebEngine environment to check the composer,
-weekly allowance bar, transcript controls, machine and worktree details, and
-the directory passed to Windows Explorer. It also checks the folder picker
-handoff, its starting directory, and cancellation in the local session setup.
-The native fixture also checks that idle panels retain their geometry and DOM
-while a neighboring Codex session runs and an idle stream reconnects.
-For visible Windows acceptance, open **Browse folders…** in a new local panel,
-confirm that the picker starts at the Voice Harness repository root, and choose
-a disposable project. Open the picker again and cancel to check that the chosen
-path stays in the form.
-The isolated-task fixture sends two edits to the same committed file through
-separate sessions, stages and commits each edit, and checks their branches and
-the source checkout. For visible Windows acceptance, repeat this with a
-disposable Git project and reopen each task from **Session Manager**. Check
-its path, branch, and base commit in the **Worktree** pill, then use the
-adjacent button to open the checkout in Windows Explorer.
-The cleanup fixture covers active and dirty checkout rejection, branch
-integration, interrupted removal, read-only history, and conversation deletion.
-For visible Windows acceptance, use a disposable task to preview removal,
-confirm it, and verify that the folder disappears and the history still opens.
-The skills fixture checks checkout-scoped discovery, deferred definition
-reads, and remote scope limits. The native workspace fixture checks the
-two-column pane. For visible Windows acceptance, open **Agent Skills**,
-inspect a skill's instructions and metadata, then select a disposable worktree
-and refresh its catalog.
-For live Tailnet acceptance, use the Office PC setup and read-only prompt
-procedure. Check that the selected host's allowance matches its signed-in
-Codex account. [Office PC setup and acceptance](operations.md#run-codex-on-office-pc)
+### Offline fixtures
 
-See [ADR-037](adr/037-headless-codex-sessions.md) for the service boundary
-and its alternatives.
+Run the [Windows offline suite](operations.md#offline-verification-on-windows)
+or select `test_codex.py` with the Monitor runtime, `-RequireBrowser` and
+`-ShardCount 3` for shards 1 through 3. A synthetic App Server exercises
+startup, concurrent sessions, remote scope, approval and question handling,
+replies, duplicate rejection, Stop and recovery. WebEngine fixtures drive
+the composer, folder picker, transcript and panel reconnects. Disposable
+repositories cover independent staging, cleanup safeguards and history.
+
+### Installed acceptance
+
+1. Open **Browse folders…** in a local panel and choose a disposable project.
+   Reopen the picker and cancel. Check that the selected path stays in the form.
+2. Send a clarification with **Reply** during a running turn. Check that
+   Codex follows it in the same turn. When Codex asks a structured question,
+   reopen the panel before answering. Verify **Submit answers** continues
+   the turn and any separate approval remains pending.
+3. Edit the same committed file in two isolated tasks. Reopen each from
+   **Session Manager**, check its branch, path and base in **Worktree**,
+   and open the checkout in Explorer. Stage each edit independently and
+   check that the source checkout is unchanged.
+4. Open **Agent Skills**, inspect a definition, select a disposable worktree
+   and refresh. Preview and confirm removal of a clean, integrated test
+   worktree. Check that its folder disappears and history still opens.
+5. For [Office PC](operations.md#run-codex-on-office-pc), use the read-only
+   prompt procedure. Check the signed-in account’s allowance and repeat
+   the reply and reconnect checks on that service.
 
 ### Enclave pilot
 

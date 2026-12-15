@@ -2,20 +2,25 @@
 kind: guide
 scope: windows-voice
 status: current
-reviewed: 2026-12-13
+reviewed: 2026-12-15
 ---
 
 # Setup and operation
 
 ## Upgrade and verification
 
-Stop the host and finish active conversions before upgrading. Update the
-host, Monitor, phone clients and workers together. Close older editors and
-inbox runners on the same checkout first. New builds use OS file locks in
-the private `~/.voice-harness-document-locks` directory under the user's home
-folder. Older builds use separate locks in temporary directories or Qt lock files.
+For a first installation, start with [Monitor](#monitor) and the
+[Windows speech bundle](#windows-bundle).
 
-A draft and Call refer to the displayed session configuration. If it changes,
+Before upgrading, finish active conversions, stop the host and close editors
+and inbox runners on the checkout. Older versions use different file locks.
+Update Monitor, the host, phone clients and workers together. For enabled
+integrations, update the [Hannah Tasks bridge and App](#connect-from-kindroid-web)
+and rerun the [Office OCR installer](#run-ocr-on-office-pc) to include the
+current worker modules. Let Codex turns finish before restarting the session
+service on each execution host.
+
+**Send** and **Call** use the displayed session configuration. If it changes,
 review the destination before continuing. Reload the browser phone page
 after an upgrade. Existing Android drafts with an unresolved send need a
 receipt check under the original Tailscale login. If no receipt is available,
@@ -33,25 +38,8 @@ leaves the next claim untouched. A Kindroid rate limit applies across restarts
 and checkouts sharing the installed bundle. Never delete its cooldown database
 to bypass the wait.
 
-### Offline verification on Windows
-
-Run targeted fixtures first, then the complete offline selection. Substitute the
-shared assets folder in a linked worktree. The full command needs the Monitor
-and phone dependencies, Node and Git. Each child has its own output files and
-a timeout of at most 60 seconds. Use the group and log location printed by the
-runner to diagnose a failure. Only the installed-model module may skip entirely.
-
-```powershell
-.\scripts\test.ps1 -Assets .\var -Pattern test_sessions.py
-.\scripts\test.ps1 -Assets .\var -Python .\var\monitor-runtime\Scripts\python.exe -Pattern test_workspace.py -RequireBrowser -ShardCount 5 -Shard 1
-.\scripts\test-all.ps1 -Assets .\var
-```
-
-Run workspace groups 1 through 5 when checking the whole panel suite.
-The full command also splits Codex into three groups. Model, GPU, actual
-device and cross-machine acceptance remain separate. Use disposable fixtures.
-Live Kindroid traffic requires Marc's approval for the specific reads and
-mutations in a disposable conversation.
+For [offline verification on Windows](#offline-verification-on-windows),
+run the affected fixtures first, then the full suite.
 
 ### Private state and remote stops
 
@@ -157,17 +145,17 @@ restores the last loaded arrangement.
 A failed save keeps the draft available. If another window saved a newer
 arrangement, **Reload saved navigation** replaces the draft with that version.
 
-These are the initial sidebar groups. New panels appear in the Navigation
-catalog and can be added to your sidebar from there.
+The default sidebar lists these panels. On a customized sidebar, find
+missing panels in **Open Navigation → Modules**.
 
 | Group | Views and controls |
 |---|---|
-| Chat | Kindroid Hannah, dB Meters, Profile, Sound Control, Local Model, Cloud Model |
+| Monitor | Nodes, Processes, Timeline, Log, Diagnostics, Routing, Settings, JevOS, File Explorer, Bases, Code Graph, Supernote, OCR, Web Viewer, Music Player |
+| Chat | Kindroid Hannah, Kin Tell, dB Meters, Profile, Sound Control, Local Model, Cloud Model |
 | Voice | SST, TTS, Voice cloning |
 | Hermes | Hermes Chat, Hermes Settings |
 | Codex | New Codex panel, Session Manager, Agent Skills |
-| Planning | Inbox, Tasks, Task Settings |
-| Monitor | Nodes, Processes, Timeline, Log, Diagnostics, Routing, Settings, JevOS, File Explorer, Bases, Supernote, Web Viewer, Music Player |
+| Planning | Inbox, Tasks, Hannah Tasks, Task Settings |
 | UI | Color Themes |
 | Workspace | New group, Overview, Reset layout |
 
@@ -212,10 +200,8 @@ opens a bookmark from the viewer, and restores that site with its address
 bar hidden in a new Monitor window. The fixture also exercises saved Sidebar
 and Dock links from earlier versions.
 
-On 2026-12-07, an isolated Monitor window displayed both installed Fava
-instances and navigated from Income Statement to Balance Sheet with GET
-requests. For operator acceptance in your working layout, open the two
-sites, arrange the panels, and reopen Monitor to check their placement.
+For installed acceptance, open two local sites, arrange the panels and
+reopen Monitor to check their placement.
 
 [Web Viewer decision](adr/062-monitor-web-viewer.md)
 
@@ -495,7 +481,7 @@ directory. Discovery starts when the explorer first opens and checks the
 selected folder, expanded branches, and visible folder rows. Opening or paging
 through branches brings more of the tree into view for discovery.
 
-### Code Graph
+## Code Graph
 
 Open **Monitor → Code Graph**, enter `HEAD`, a local Git ref, or a commit SHA,
 and choose **Index commit**. The first index reads committed Python files under
@@ -540,8 +526,8 @@ Python packages can be absent, and receiver-based inferred calls are labeled
 separately. **Compare** reports Python file changes, added and removed local
 imports, and new findings against another indexed commit.
 
-For standalone indexing, run from the repository root in an environment with
-Voice Harness installed:
+For standalone indexing, run either command at the repository root with
+Voice Harness installed. The second also runs the architecture check used in CI.
 
 ```powershell
 python -m voice_harness.code_graph HEAD
@@ -552,8 +538,7 @@ python -m voice_harness.code_graph --check HEAD
 coverage is complete, and 2 when core coverage is incomplete or the check cannot run.
 The check follows imports through helpers and package initializers. Skipped
 or unparseable dependencies of core modules make coverage incomplete.
-Rebuild the index to use the updated dependency rules. The
-index and its saved layouts live under the checkout's ignored
+The index and its saved layouts live under the checkout's ignored
 `var/code-graph` directory. Indexing reads local Git objects and excludes
 staged changes, working-copy changes, and untracked files.
 [Code Graph decision](adr/061-committed-code-graph.md)
@@ -565,7 +550,7 @@ arrow. For installed Monitor acceptance, open a known commit, trace an
 import across columns, switch to **Force-directed**, drag a module, then
 check the same import site in both layouts and reset the positions.
 
-### Edit Markdown and text
+## Edit Markdown and text
 
 Markdown opens in source mode. Use the eye icon to switch between source and
 a rendered preview of headings, emphasis, lists, quotes, code, and pipe
@@ -689,7 +674,8 @@ Access** in the top menu.
    revision opens the existing import. Use **Imported notebooks** to reopen
    saved copies when the tablet is offline.
 
-Monitor can import and view notebooks with the voice host stopped. The local
+The workspace service can finish an import after Monitor closes. Reopen
+**Supernote** to check its status. The voice host can stay stopped. The local
 copies, page images, and recognized text are stored in the checkout's ignored
 `var/supernote/inbox.sqlite3`. On Windows, Monitor restricts access to the
 filesystem owner, administrators, and the system before using the inbox.
@@ -699,19 +685,13 @@ and [Handwriting Recognition](https://support.supernote.com/en_US/Tools-Features
 
 ### Verify Supernote imports
 
-- **Offline fixtures.** After setup, run the two commands below from the
-  checkout. The tests use a synthetic tablet listing and notebook and exercise
-  authenticated requests and the Monitor panel.
+- **Offline fixtures.** Run `test_supernote.py` and the [Monitor groups](#offline-verification-on-windows)
+  for authenticated requests, a synthetic tablet listing and notebook, and the panel.
 - **Physical Nomad.** On the same Wi-Fi, create a disposable two-page Real-Time
   Recognition notebook. Let recognition finish, then save and pull it. Check
   both page images and recognized text. Change the second page and pull again.
   Close Browse & Access, restart Monitor, and reopen the saved copy. Compare
   the result with what you see on the tablet.
-
-```powershell
-.\scripts\test.ps1 -Python .\var\monitor-runtime\Scripts\python.exe -Pattern test_supernote.py
-.\scripts\test.ps1 -Python .\var\monitor-runtime\Scripts\python.exe -Pattern test_workspace.py
-```
 
 ## Hermes chat
 
@@ -766,91 +746,75 @@ reopening, and that a second run reports cancellation after **Stop run**.
 
 ## Codex sessions
 
-Install Python 3.11 or newer and a Codex CLI with the App Server v2 methods
-used by this integration (developed against 0.172.0). Run `codex login` on
-each machine under the Windows account that will run Codex there.
-Opening a local Codex panel makes Monitor check the service and run
-`.\scripts\start-codex.ps1` if needed. The service stays running after
-Monitor closes and can run while the voice harness is stopped. If startup fails, use **Refresh hosts
-and models** to retry. Monitor writes launcher output to
-`var/codex-startup.log`. Restart an older service after a Monitor update if it
-cannot authenticate. The service selects its CLI executable at startup.
-After updating the CLI, let active turns finish, restart the Codex service on
-that machine, and reopen any existing Codex panels to load the new model list.
-In a new panel, **Refresh hosts and models** reloads the list.
-The launcher looks for the native CLI on PATH and in the current account's
-npm and Scoop Node.js installations, then checks cached npx installations.
-The script accepts `-Python` and `-Codex`
-for explicit executable paths. Use the same Windows account and Codex profile
-for CLI sign-in and the service. Monitor displays sign-in status.
+Install Python 3.11 or newer and Codex CLI with App Server v2 on each
+execution machine. Run `codex login` under the Windows account that runs
+the service. Monitor shows sign-in status. The service runs independently
+of the voice host and stays up when Monitor closes.
 
-1. In Monitor's sidebar, open **Codex → New Codex panel**. Choose the machine, a
-   root folder on that machine, a Codex model, reasoning effort, and access.
-   On **This machine**, click **Browse folders…** to open the Windows folder
-   picker. It starts at the Voice Harness repository root each time. On
-   **Office PC**, choose a registered project from the list.
-   Give the session an optional name to distinguish it from others using the
-   same checkout. New sessions default to **High** reasoning when the model
-   offers it and **Full access** when the machine allows it. Other models use
-   their advertised default and machines that disallow Full access offer
-   **Restricted**. Full access uses unsandboxed mode under the service account.
-   Restricted uses Codex workspace-write with approval prompts. Complete any
-   required Windows sandbox setup in the Codex CLI under the same account.
-2. Click **Create session**. Enter sends, and Shift+Enter puts a line break in
-   the message. Use **Send shortcut** to select Ctrl+Enter instead. Drag the
-   upper-right grip up or down to resize the message box, or focus it and use
-   the Up and Down arrow keys. Each session admits one active turn. Open
-   another panel to run a different session.
-   Click **+** below the message to attach up to four PNG, JPEG, or WebP
-   images totaling up to 2 MiB. Remove any preview before sending. You can
-   send images on their own or with text. Attachments go to the Codex service
-   on the session's selected machine.
-   Codex prompts and answers render headings, emphasis, lists, quotes, code,
-   links, and tables. HTTP and HTTPS links open in your default browser.
-   Use `[[docs/notes]]` or `[[docs/notes|Notes]]` to link to a Markdown file
-   from the session's project directory. `[[Notes.v2]]` opens `Notes.v2.md`.
-   Click a link to a supported text file in a local session to open it in
-   Monitor's editor. File links in remote sessions point to that session's
-   machine. A `#heading` link jumps within its message, and a heading fragment
-   on a Markdown file link opens that heading in the editor preview.
-   The status pill above the message box is green when the session is ready
-   and yellow while Codex is running or waiting for approval. The tab shows
-   a green dot for Ready and a yellow horizontal line while a turn is active.
-   Sessions pointed at the same folder share its working tree. Use an
-   [isolated task](#codex-tasks-in-isolated-worktrees) for parallel edits.
-3. Use **Model**, **Reasoning effort**, and **Access** in the toolbar under
-   the message box to choose settings for the next send. The session keeps
-   the settings used for that send. Changing models updates the available
-   reasoning efforts. Office PC offers **Full access** only when enabled on
-   that host.
-   The weekly bar shows the percentage left and time until reset for the
-   Codex account signed in on the selected machine. Hover over the bar for
-   the exact reset time. A dash means Codex has supplied no weekly value.
-   The bar refreshes about once a minute. On a narrow panel, scroll the
-   toolbar sideways to reach the remaining controls.
-4. Use **Detail** below the message box to cycle between **Full**, **Simplified**,
-   and **None**. **Full** is the default and shows activity titles and status.
-   **Simplified** uses **Thinking** and **Tool call** for collapsed rows.
-   Expand a row in either mode to see available reasoning summaries, command
-   output, and file changes. **None** hides activity rows. Messages and approval
-   prompts are visible in every mode. **Stop** interrupts the displayed turn.
-   The pills above the conversation show the execution machine and a short
-   folder label. Hover over or click the machine pill to see whether Codex
-   runs locally or over Tailscale. Hover over or click the folder pill to see
-   the full path and detected Git branch. For local sessions, use the button
-   next to the folder pill to open the directory in Windows Explorer.
-5. Close Monitor or switch layouts while a turn is running. To reconnect,
-   open **Codex → Session Manager**, select the machine, then choose **Open**
-   on the session.
-   **Save workspace** also remembers each Codex panel's session and detail mode.
-   Monitor shows up to eight recent turns and limits oversized activity details.
-   Codex keeps the full conversations in its CLI profile.
+### Start a Codex session
 
-A lost connection reconnects to the same session. If the service itself
-stopped during a turn, reopen the saved session and check its outcome before
-sending again. The service records interrupted submissions and never replays
-a prompt automatically. Keep the service's session references and keys in
-the ignored `var` directory private. [Codex runtime](codex-runtime.md)
+1. Open **Codex → New Codex panel**. On **This machine**, use **Browse folders…**
+   to choose a project. The picker starts at the Voice Harness repository root.
+   On **Office PC**, select a registered project. Sessions in the same folder
+   share edits. Choose an [isolated task](#codex-tasks-in-isolated-worktrees)
+   for an independent checkout.
+2. Choose a model, reasoning effort and access. New sessions prefer **High**
+   when offered and otherwise use the model default. **Full access** is
+   selected when the host permits it and runs unsandboxed under the service
+   account. **Restricted** uses workspace-write with approval prompts.
+   Complete any Windows sandbox setup in the CLI under that account.
+3. Optionally name the session and click **Create session**. Enter sends and
+   Shift+Enter adds a line. Choose **Send shortcut** for Ctrl+Enter. Resize
+   the composer with its upper-right grip or focus the grip and use Up or Down.
+4. Use **+** for up to four PNG, JPEG or WebP images totaling 2 MiB. Check the
+   previews and remove any unwanted images. Send images alone or with text.
+   The selected execution machine receives the attachments.
+5. Change **Model**, **Reasoning effort** or **Access** for the next send.
+   The session retains the submitted settings. Scroll the toolbar sideways
+   on narrow panels. The weekly bar shows the selected account's remaining
+   allowance and refreshes about once a minute. Hover for the exact reset time.
+   A dash means no weekly value was supplied.
+
+### Reply during a Codex turn
+
+Each session runs one turn at a time. Open another panel for concurrent work.
+The tab shows a green dot when ready and a yellow line during a turn.
+The status above the message box identifies the current stage.
+
+| Situation | Action |
+|---|---|
+| Add a clarification | Type up to 6,000 characters and click **Reply**. Remove attachments first. Images, settings changes and the Send shortcut are for the next turn. If the turn ends first, check the conversation before resending. |
+| **Waiting for input** | Answer each question and click **Submit answers**. Reopening the session restores pending questions. Unsaved answers stay in the panel. |
+| **Waiting for approval** | Inspect the command, file change or permissions. Choose **Approve once** when available or **Decline**. A text reply cannot grant approval. |
+| Interrupt work | Click **Stop** and wait for the outcome. |
+| Reconnect after closing Monitor | Open **Codex → Session Manager**, select the machine and choose **Open** on the session. **Save workspace** also remembers each panel's session and detail mode. |
+
+### Inspect a Codex session
+
+Use **Detail** to cycle between **Full** (default), **Simplified** and
+**None**. Simplified rows show **Thinking** or **Tool call**. Expand a row
+for available reasoning summaries, command output and file changes. None
+hides activity rows. Messages and pending requests stay visible. Monitor
+shows up to eight recent turns and limits oversized activity details.
+Codex keeps the full conversations in its CLI profile.
+
+Hover over or click the machine and folder labels to check the execution
+host, path and Git branch. Local sessions can open the folder in Explorer.
+Messages render Markdown, including tables. HTTP and HTTPS links open in
+the default browser. In a local session, `[[docs/notes|Notes]]` opens the
+project's `docs/notes.md` in Monitor. A heading fragment opens the matching
+heading in preview. A standalone `#heading` link jumps within the message.
+Remote file paths refer to the execution machine.
+
+### Codex startup and updates
+
+Monitor starts the local service through `.\scripts\start-codex.ps1` when
+needed. The launcher checks PATH, npm, Scoop Node.js installations and
+cached npx installations. Use `-Python` and `-Codex` to specify executables.
+If startup fails, check `var/codex-startup.log` and try **Refresh hosts and
+models**. After a CLI or service update, let turns finish, restart the
+service on that machine and reopen existing panels. In a new panel,
+**Refresh hosts and models** reloads the catalog.
 
 ### Agent Skills
 
@@ -1069,6 +1033,11 @@ the handset's recovery and replay behavior.
   using their timestamps. Text-only recognizers use the audio in the chunk.
   The mic keeps listening while recognition catches up and checks the end of
   the turn. Push-to-talk finishes on release.
+- On desktop and phone, Voice Harness limits each Kindroid voice message to
+  [3,800 UTF-8 bytes](adr/078-bound-kindroid-dictation.md). A beep warns when
+  about five seconds remain at your recent pace. At the limit the host sends
+  the captured text once, ending at a word boundary when possible. Pause
+  before starting the next hands-free turn.
 - Live replies start with about 0.8 seconds of synthesized audio ready at
   the current playback speed. Short replies can play as soon as synthesis
   finishes. If playback catches up to synthesis, **Refilling reply audio**
@@ -1103,8 +1072,8 @@ the handset's recovery and replay behavior.
   affect playback as it runs. Mute applies to the next call. Click **Save playback
   settings** to persist those controls. Click **Save SST settings** in **SST**
   to apply recognizer and dictation changes to the next call.
-- Opening a session shows its locally saved transcript. Opening the app or a
-  session uses the session database for history.
+- Opening a session shows its local transcript. Use [Refresh history](#sessions-and-prompts)
+  explicitly to read newer Kindroid messages.
 - **Stop** cancels capture, remote waiting and queued playback. Recognition follows
   the selected residency mode after the call ends. A different recognition model
   or thread count takes effect when the next call loads the recognizer. A different TTS
@@ -1186,6 +1155,7 @@ and input. A GPU startup or decode failure appears in the call status. Select
    hours, and later refreshes continue from the saved position. If the panel
    reports more messages, wait at least 15 seconds before refreshing again.
    **Stop** cancels an active refresh. The panel reports how many messages it added.
+   History and replay never execute [Hannah tools](hannah-tools.md).
 3. Use **Change session profile** in **Profile** to apply different settings or the latest edits to a
    saved profile. Each session pins the effective model and prompt at creation
    or explicit change. Subsequent edits to reusable profiles apply when you
@@ -2033,8 +2003,8 @@ retrying. An App token rejection is reported separately from a network failure.
 [Coding-tool guide](https://downloads.kinusercontent.com/workshop/GUIDE.md)
 
 Run `scripts/test.ps1 -Pattern test_hannah_tasks.py` for the offline storage and
-HTTP fixture, and `scripts/test.ps1 -Pattern test_workspace.py` for Monitor
-authorization and panel acceptance. For separate live acceptance, obtain
+HTTP fixture. Run the [Monitor groups](#offline-verification-on-windows) for
+authorization and panel checks. For separate live acceptance, obtain
 Marc's explicit approval for a disposable conversation, the HTTPS destination,
 and the intended writes and reads. In that conversation, save a synthetic task,
 look it up by title, and mark it done. Verify each change in Monitor.
@@ -2376,10 +2346,7 @@ The host streams Kindroid replies over HTTP/1.1. If the reply stream fails
 after text arrives, the call marks the reply incomplete and drops pending
 audio. Cancelling during the final audio drain also drops unplayed frames.
 
-Kindroid calls have a 3,800 UTF-8 byte limit per dictated message. A short beep
-warns that about five seconds of speech remain at the recent pace. At the
-limit Voice Harness sends the captured text, ending at a word boundary when
-possible. Pause before continuing in a new hands-free turn.
+The [Kindroid dictation limit](#during-a-call) applies in both phone modes.
 
 To enable phone mode when starting the host from Monitor, save an ignored
 `var/phone-launch.json` with an `origin` field containing the private HTTPS
@@ -2491,144 +2458,71 @@ a Pocket TTS state file can still be used with Pocket TTS 18M. Use source clips
 to create a recipe for that voice if you want to select it in Silencio-2.
 
 **Save TTS settings** selects Silencio-2 for subsequent calls. Expressive tags
-are rendered when present in the supplied text. The reply connector's text is
-passed to synthesis as supplied.
+are rendered when present in the supplied text. For Kindroid replies, [tool requests](hannah-tools.md) stay out of speech and replay.
 
 ## Verification
 
-The application dependencies are locked in `uv.lock`. On Windows or Linux
-with Python 3.13 and uv, install the application with `uv sync --locked`. Run
-the portable checks with the two commands below. They use fixture audio and
-connectors.
+### Offline verification on Windows
 
-```text
-uv run --locked python -m unittest discover -s tests -p test_harness_contract.py -v
-uv run --locked python -m unittest discover -s tests -p test_call.py -v
-```
-
-On the supported Windows speech bundle, use `.\scripts\test.ps1` for offline
-tests. Use `-Pattern test_workspace.py -TimeoutSeconds 30` for targeted
-Monitor adapter checks. To run the full suite within the per-process timeout,
-run it in batches.
+Run targeted fixtures before the full suite. Use the shared bundle path in
+place of `.\var` in a linked worktree. The full suite needs Git, Node, the
+phone dependencies and Monitor's Qt WebEngine runtime.
 
 ```powershell
-.\scripts\test.ps1 -Pattern 'test_[a-m]*.py'
-.\scripts\test.ps1 -Pattern 'test_[n-p]*.py'
-.\scripts\test.ps1 -Pattern 'test_[q-z]*.py'
+.\scripts\test.ps1 -Assets .\var -Pattern test_sessions.py
+.\scripts\test.ps1 -Assets .\var -Python .\var\monitor-runtime\Scripts\python.exe -Pattern test_workspace.py -RequireBrowser -ShardCount 5 -Shard 1
+.\scripts\test-all.ps1 -Assets .\var
 ```
 
-`-LocalModels` also loads the installed
-multilingual recognizer, 18M Alba, the 18M clone encoder, 7M Alba, and Jevos if
-its OpenVINO bundle is installed. It decodes
-synthetic silence, builds a preset from a generated waveform, renders fixture
-sentences to PCM, checks resident-process measurements, and scores synthetic chat messages. These checks use
-temporary clone files and run without real audio devices or Kindroid.
+The second command checks one workspace group. The full runner selects
+the runtime per module, runs all five workspace and three Codex groups,
+and requires browser fixtures for native panels. Each child has redirected
+logs and a 60-second timeout. Inspect the reported group's logs before
+retrying. Only the installed-model module may skip entirely.
 
-Audio fixtures also exercise two seconds of pre-roll, capture during a cold load,
-short overlaps, and sustained speech with brief microphone loss during a reply.
-The desktop call fixture discards short idle phrases across chunk pauses and
-keeps the audio buffered while the recognizer confirms a longer phrase.
-Dictation fixtures exercise the editable pause, retain short follow-ups, and
-wait for a delayed decode. A generated hum without recognized text keeps
-an active Windows or WebRTC turn open over steady noise. Repeated words
-reported on steady noise exercise the bounded grace period. Timed fixtures
-also compare the end of the pause with quiet and above-threshold background audio.
-The same generated input through the Windows and WebRTC adapters verifies
-phrase confirmation across gaps, preservation of a confirmed draft, and
-completion based on received audio time.
-The dictation and phone fixtures cover the Kindroid length warning, the byte
-limit, and the pause required before the next turn. For installed handset
-acceptance, listen for a single beep near the limit in an approved disposable
-Kindroid call and check that the captured message is sent once.
-Recognition fixtures check expiry and reuse across calls in both residency modes.
-Settings fixtures check module-specific saves, failed writes, migration from
-version 1, and the saved model choices after a restart.
-After Vulkan setup, run `.\scripts\test.ps1 -Pattern test_fluid_vulkan.py -LocalModels`
-to verify GPU selection, silent PCM warm-up, decoding and worker exit offline.
-After CUDA setup, run `.\scripts\test.ps1 -Pattern test_pocket_cuda.py -LocalModels`
-to verify the resident CUDA worker with synthetic preview text.
-The offline Jevos fixtures check cancellation of queued and active scoring,
-RAM and VRAM admission, GPU scoring after speech preemption and microphone
-dropout, warm-model unload, and saved choices across restarts.
-After Jevos Vulkan setup, run
-`.\scripts\test.ps1 -Pattern test_jevos_vulkan.py -LocalModels` to compare CPU
-and GPU scores on synthetic messages. Check **Models** for the Jevos worker's
-host working set and dedicated VRAM while it is warm.
+| Check | Synthetic fixtures |
+|---|---|
+| Calls, speech evidence, interruption, buffering and delivery | `test_call.py`, `test_barge_audio.py`, `test_speaker.py`, `test_application.py` |
+| Saved profiles, history, receipts and recovery | `test_sessions.py`, `test_provider.py`, `test_phone.py` |
+| Admission, worker placement and completion | `test_harness_contract.py`, `test_node_placement.py`, `test_completion.py` |
+| Host connection, layout recovery, navigation and editing | `test_monitor.py`, `test_monitor_launcher.py`, `test_workspace.py` |
+| Session startup, questions, approvals and Stop | [Codex fixtures](codex-runtime.md#verification) |
+| Project tasks and personal tools | [Task fixtures](#task-verification) · [Hannah fixtures](hannah-tools.md#verification) |
 
-Use `.\scripts\test.ps1 -Pattern test_llm.py` for the synthetic reply
-fixture and `.\scripts\test.ps1 -Pattern test_node_placement.py` for private
-worker authentication, all three model adapters, cancellation, automatic
-placement, worker settings permissions and revision checks, and recovery after
-lost reservation, submission, and result responses. For live worker
-acceptance, run synthetic speak, transcribe, and
-score jobs against the worker's Tailscale address. Check the call's route and
-the completed score's worker name and backend. Select a voice from the
-worker's TTS catalogue and check that a synthetic preview and call use it.
+For a portable subset on Python 3.13, use `uv sync --locked` and
+`uv run --locked python -m unittest discover -s tests -p test_call.py -v`.
+The **Harness contracts** workflow runs headless checks and
+[Code Graph](#code-graph) on Windows and Linux, the full Windows offline
+suite, and Android builds with an alarm emulator fixture.
 
-`test_lfm3_playground.py` covers prompt-file reload, token accounting, thinking
-output, and model switching with a loopback fixture. `test_completion.py`
-checks headless generation, discovery with and without a compatible runner,
-Strata launch selection, extended deadlines, streaming, cancellation, and
-exclusion across two processes sharing the GPU lock. On an enrolled worker,
-send a short synthetic prompt and check the completion panel's selected node,
-context accounting, and terminal state.
+### Installed models and workers
 
-After phone runtime setup, run `.\scripts\test.ps1 -Pattern test_phone.py`.
-The fixture checks the Serve login and browser origin, a single phone call, push-to-talk release, and
-bidirectional WebRTC audio through a synthetic recognizer, connector, and
-synthesizer. It also checks that disconnect releases the call and that listing
-saved sessions requires an authenticated connection. Replay requires the
-call’s login and replay key.
+After installing a backend, run `.\scripts\test.ps1 -Pattern test_local_models.py -LocalModels`
+for the bundle or select `test_fluid_vulkan.py`, `test_pocket_cuda.py` or
+`test_jevos_vulkan.py` for the corresponding GPU. These checks use synthetic
+inputs. Verify hardware selection, memory and release separately on the host.
 
-Run `.\scripts\test.ps1 -Pattern test_application.py` to exercise desktop
-and phone calls through the shared controller without creating a window. The
-fixture checks the shared slot, the selected receiver's disconnect, delivery
-recovery, paged operator queries, and explicit scoring inputs.
-Session fixtures cover handset receipt retries across restarts and recovery
-between provider confirmation and delivery-claim cleanup. The harness contract
-fixture checks that reply playback can fail after the connector completes.
+On an enrolled worker, use synthetic input to check speech recognition,
+a voice preview, scoring and text completion. Confirm the selected route,
+worker name, backend, token accounting and final status. Close and reopen
+Monitor during work and inspect the stages in Timeline.
 
-Run `.\scripts\test.ps1 -Pattern test_monitor.py` for the local socket, the
-headless launch, resource bars, settings commands, and reconnection during
-synthetic work. Run `.\scripts\test.ps1 -Pattern test_monitor_launcher.py`
-for Windows first-launch setup dispatch, interrupted runtime detection, and
-linked worktree runtime selection. Run `.\scripts\test.ps1 -Pattern test_workspace.py` for the
-workspace adapter, its local access checks, one-use recording selections,
-headless lifecycle commands, settings forwarding, and saving, switching, and
-resuming layouts while the host stays active. Explorer fixtures check the local root
-boundary, folder navigation, background discovery, paging, pane arrangement,
-exact-name file creation, and the file-open handoff. Editor fixtures check
-Markdown and plain-text editing, inline image loading and folder boundaries,
-autosave, conflicts with external changes, concurrent Monitor saves, and
-saving on close.
-The embedded fixtures check panel geometry and view identity across window
-resizes and confirm that icon-only panes skip layout writes during wheel zoom.
-They cover Shift+wheel content zoom in grouped tabs and Web Viewer, including
-restoration of the saved tab size. Workspace Map fixtures check that zoom stays
-within the current surface, the map opens at its overview, and closing from it
-saves the working layout and focus.
-Sidebar fixtures cover older saved layouts, the top-bar Navigation button,
-repeated shortcuts, catalog search and panel launching, drag-and-drop ordering,
-keyboard controls, save failure and retry, and request timing during sidebar
-toggles and workspace switches. For visible Windows acceptance, open
-Navigation with the sidebar closed. Drag the same module into the preview
+### Windows workspace acceptance
+
+Open Navigation with the sidebar closed. Drag the same module into the preview
 twice, rename one shortcut, and move it to another group. Save, switch
 workspaces, and restart Monitor.
 Check that both shortcuts still open the module, and that removing one leaves
 the other shortcut and the module catalog entry available.
 
-For visible Windows workspace acceptance, save a named layout. Move or resize
+Save a named layout. Move or resize
 a panel, focus a group, and close Monitor with the map open. Reopen Monitor
 to check that the edits and focus return. Load the same named workspace to
 recover its saved arrangement. Zoom out to the full workspace, then use
 **Workspace Map**. Zoom in on a tile, return to the workspace, and open the
 map again to check that it fits the entire arrangement.
 
-Desktop fixtures cover image imports with synthetic raster files, migration of
-a saved Desktop Tile panel, floating launches, desktop visibility and fixed wallpaper,
-smooth reversal of the minimap camera, and resizing Navigation with a mouse
-and keyboard.
-For visible Windows acceptance, choose a test wallpaper and save the workspace.
+Choose a test wallpaper and save the workspace.
 Open a panel from the Dock. Drag it across the desktop center and dock it at
 each desktop edge. Pause over the edge and release. Confirm the layout
 settles into the previewed sizes, the wallpaper stays in place, and the
@@ -2641,7 +2535,7 @@ Drag the Navigation divider, pin two modules, and give one a test icon.
 Save navigation, switch workspaces, and restart Monitor. Check the desktop,
 Dock images and order, minimap visibility, and divider position.
 
-For visible Windows acceptance, choose a disposable folder and resize the
+Choose a disposable folder and resize the
 explorer panes. Create `hello.md` with the plus icon in the Files pane and
 check that it appears in the list while the current view stays open. Open
 a test file in its associated app. Put a wide `chart.png` next to `hello.md`,
@@ -2655,26 +2549,21 @@ and the on-disk change. Resolve the conflict, make another edit, and close
 Monitor before autosave runs. Reopen the file to check the final edit.
 
 Resize and maximize Monitor on the affected display with GPU and software
-rendering in separate launches. For installed-worker acceptance, use Monitor
-to check an approved worker's readings and activity with synthetic input.
-Close Monitor while the work runs, reopen it, and inspect the stages in the
-timeline.
+rendering in separate launches. Check [Codex sessions](codex-runtime.md#verification)
+with a disposable project.
 
-Use `.\scripts\test.ps1 -Pattern test_codex.py` for startup, concurrent sessions,
-approvals, cancellation, remote authorization, turn settings, and allowance.
-The native Monitor fixture requires the dedicated Qt WebEngine environment
-and checks the composer controls, allowance, transcript detail modes, Markdown
-tables and links, and
-approvals against a synthetic App Server. [Codex verification](codex-runtime.md#verification)
+### Voice and phone acceptance
 
-Run `.\scripts\test.ps1 -Pattern test_sessions.py` for legacy profile import,
-settings snapshots, transcript paging, and delivery recovery. A synthetic
-local model answers a typed turn, then resumes through phone dictation after
-the app restarts. The provider fixture tests Kindroid credential references and
-uncertain sends. History fixtures check request spacing, cursor reuse, overlap
-with local turns, and paging after restart. For operator acceptance, save a local model and prompt profile,
-send a test message, restart, and continue the same session by voice. Use
-**Play last reply** and check that the saved transcript includes both input modes.
+Live Kindroid checks require Marc's explicit approval for the specific reads
+and mutations in a disposable conversation. Use a local model for the other
+checks.
+
+Save a local model and prompt profile, send a test message, then restart.
+Use **Call** in the same session. Once **Listening** appears, close Monitor
+and reopen it. Check the current stage and missed activity in **Timeline**.
+Choose **Stop**, wait for the terminal status and verify another call can
+start. Complete a spoken turn and check both input modes in the transcript.
+Use **Play last reply** to check playback.
 
 With explicit approval and a disposable Kin, open its session in **Kindroid Hannah**
 and use **Refresh history**. Check that existing Kindroid messages appear and that
@@ -2696,7 +2585,8 @@ Use two planned utterances
 to test interruption of an in-flight reply. Check that the second starts with
 its first words, playback fades promptly, and both utterances are delivered at
 most once. Compare headphones and speakers and check that speaker-only playback
-does not trigger a new turn. Offline tests use generated and mocked audio.
+does not trigger a new turn. In an approved Kindroid call, check that the
+length warning sounds once near the limit and the captured text is sent once.
 
 For live Vulkan acceptance, use an approved disposable conversation. Observe
 **GPU (Vulkan)** in the Monitor, speak a phrase of at least three words, verify the transcript
@@ -2713,14 +2603,6 @@ Jevos with **GPU (Vulkan)** and save, complete enough messages to generate a sam
 and check its model label in the heatmap. Turn Jevos off and save during the call.
 Check that the worker disappears from **Models** and the call can continue.
 
-The offline phone fixture checks mobile gateway authorization, transcript
-paging, typed job ownership, original-audio replay over receive-only WebRTC,
-unchanged PCM levels before encoding, and two-way WebRTC. Run
-`.\scripts\test.ps1 -Pattern test_phone.py` and
-`.\scripts\test.ps1 -Pattern test_sessions.py` with the phone runtime installed.
-Run `.\scripts\test.ps1 -Pattern test_speaker.py` for prefill at different
-playback speeds, delayed synthesis during playback, short replies, and
-interruption while the queue is full.
 Build and lint the Android client with the Gradle wrapper.
 
 For Android device acceptance, select a disposable local-model conversation.

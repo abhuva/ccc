@@ -2,7 +2,7 @@
 kind: reference
 scope: voice-harness
 status: current
-reviewed: 2026-12-02
+reviewed: 2026-12-15
 ---
 
 # Voice runtime
@@ -20,6 +20,7 @@ audio. Desktop and phone calls share that slot and the turn sequence.
 |---|---|
 | `application.py`, `call_runtime.py` | Accept desktop or phone commands, compose the saved adapters, and run the operation on a Python worker thread. Own the foreground job's connection bindings and the handoff to scoring. |
 | `workspace_window.py`, `workspace_app.py`, `workspace_web/` | Host the Trellis views in a Qt WebEngine window. Relay explicit operator commands and present saved settings, live stages, and transcript pages. Own focus, unsaved edits, and layout. |
+| `workspace_jobs.py` | Run Code Graph indexing, OCR and Supernote imports in a same-user service. Monitor keeps file selection and previews. |
 | `monitor_ipc.py`, `monitor_service.py`, `monitor_operator.py` | Publish same-user host observations and apply operator commands through the host. Keep voice admission, saved sessions, playback, and delivery recovery with the controller. |
 | `harness.py`, `work_store.py`, `events.py` | Admit, claim, cancel, and finish durable jobs. Fan out scoped lifecycle notifications. |
 | `admission.py`, `profiler.py`, `resources.py` | Reserve call memory, assess worker estimates, and sample and persist process measurements. |
@@ -38,12 +39,14 @@ audio. Desktop and phone calls share that slot and the turn sequence.
 | `call.py` | Advance capture, reply, interruption, and playback through the shared exchange and audio contracts. |
 | `microphone.py`, `render_device.py` | Capture and play timestamped 10 ms frames on the Windows audio devices. Bound both queues. Report missing capture blocks from queue sequence and flagged driver overflow. |
 | `echo.py`, `speech_input.py` | Align the actual post-EQ and post-speed render frames with capture time, enhance the microphone signal, confirm incoming speech with a separate interruption threshold, and retain a two-second mic pre-roll. |
-| `recognizer.py`, `dictation.py` | Group enhanced 16 kHz mono audio into pause-delimited chunks and decode with one local recognizer. |
+| `recognizer.py`, `dictation.py` | Group enhanced 16 kHz mono audio into pause-delimited chunks and decode using the selected local or remote recognizer. |
 | `provider.py`, `llm.py` | Translate provider requests into explicit delivery, text, and terminal events. Kindroid uses provider-side persona history. Compatible APIs receive bounded context from the session. |
+| `kindroid_actions.py`, `hannah_tools.py` | Extract a live tool request, validate it against local grants and record the outcome separately from Hannah’s text. |
+| `context_reports.py`, `kin_tell.py`, `kindroid_reports.py` | Manage local observations and optionally publish temporary reports to the configured Kin. |
 | `reply.py`, `segments.py` | Coordinate typed reply events and bounded synthesis segments. |
 | `synthesis.py`, `engine.py` | Prepare Pocket TTS or Silencio-2, manage the resident child and return sample-rate-tagged PCM. The Pocket CPU path uses the native engine. CUDA Pocket and CPU or CUDA Silencio use the Python worker. |
 | `speaker.py`, `playback.py` | Buffer rendered call audio ahead of the output. The playback adapter owns tuning, levels, drain, and device teardown. |
-| `phone_server.py`, `phone_audio.py`, `phone_rtc.py`, `receiver.py` | Authorize browser clients at the loopback gateway and adapt push-to-talk PCM or WebRTC to the call's audio contracts. A connected receiver can play replies separately from the microphone. |
+| `phone_server.py`, `phone_chat.py`, `phone_audio.py`, `phone_rtc.py`, `receiver.py` | Authorize Android and browser clients, handle typed submissions and adapt push-to-talk PCM or WebRTC to the call's audio contracts. A connected receiver can play replies separately from the microphone. |
 | `tailnet.py`, `nodes.py` | Read Tailscale presence without widgets. The Nodes view displays connected phones, playback endpoints, and approved worker capabilities. |
 | `monitor_voice.py`, `voice_jobs.py` | Validate voice settings and selections and submit import, clone, and preview operations through the foreground gate. Publish progress and saved preset IDs. |
 | `recordings.py`, `cloning.py`, `encoder.py`, `presets.py` | Prepare bounded local references, export with the native Pocket TTS process, and publish and resolve model-compatible voice profiles. |
@@ -55,8 +58,9 @@ Monitor runs separately from the headless voice host. Its loopback HTTP
 adapter relays snapshots and commands through the same-user Monitor socket.
 The host owns the voice and phone gateway, model placement, session database,
 and Hermes gateway adapter. Closing Monitor leaves host-owned work running.
-Local Codex startup and remote Codex connections use their own service
-boundary. [Codex runtime](codex-runtime.md)
+[Codex sessions](codex-runtime.md) and [workspace jobs](adr/081-durable-operator-intent.md)
+run independently of the voice host. Closing Monitor detaches the client.
+If a service stops during work, inspect the saved interruption before retrying.
 
 The local adapter stores the working layout, named snapshots, and Workspace
 Map in `var/workspace-layout.json`. Palette, color overrides, and quick theme
@@ -117,14 +121,23 @@ definite rejection releases its own claim as not sent. At most one claim can be
 in the sending state. Uncertain claims retain their turn ID and provider label
 across restart. They gate new desktop calls until the operator reviews them.
 Phone calls surface an earlier uncertain claim as an issue and can still start.
+
+A [Kindroid voice turn](adr/078-bound-kindroid-dictation.md) has a 3,800-byte
+UTF-8 budget. Reaching it finishes one message. The host never splits the
+draft into multiple sends. Only a live reply can trigger a locally enabled
+[Hannah action](hannah-tools.md). Imported history and replay cannot run
+tools. The transcript separates the request from the System receipt.
+
 The separate SQLite session database stores session creation and last activity,
 profile IDs, typed text, submitted transcripts, completed replies, and the
-profile snapshot for each turn. The user turn is
-committed before dispatch. The model reply and terminal text outcome commit
-together. Recovery reconciles pending session turns with the runtime delivery
+profile snapshot for each turn. The host checks the displayed session revision
+before admitting a send or call. A typed submission ID binds the owner,
+session and text to a receipt. A matching retry recovers that receipt.
+The user turn is committed before dispatch. The model reply and terminal
+text outcome commit together. Recovery reconciles pending session turns with the runtime delivery
 ledger by turn ID. Opening the desktop or phone host reads history from the
-session database. PCM is held in bounded live streams and in the handset’s
-active-call replay cache.
+session database. The host keeps replay audio in a bounded in-memory cache
+for the active call.
 
 A turn publishes its workflow, turn, and job IDs to the bounded event dispatcher.
 A subscriber can submit a distinct follow-up job. The harness grants that job to
@@ -190,8 +203,11 @@ See [Office Pi review](operations.md#office-pi-review) and the
 
 The foreground slot covers the call, typed session replies, local import, preview,
 encoding, and playground completion.
-A background capability can claim work when the declared memory and CPU demand
-fit the budget. An awaiting foreground claim blocks additional background work.
+The host serializes local background model work. Remote dispatches with
+no local model reservation can overlap, with one slot per remote node and
+nine background slots overall. Each worker checks its own resources. An unconfirmed stop
+retains the ticket for [operator reconciliation](operations.md#private-state-and-remote-stops).
+An awaiting foreground claim blocks additional background work.
 Background admission compares job demand with current system RAM available
 after accounting for active reservations. With no call active, it keeps
 256 MiB of headroom. [ADR-064](adr/064-live-memory-admission.md) records the

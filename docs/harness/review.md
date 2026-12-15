@@ -4,7 +4,7 @@ description: Current architecture boundaries, verification, and remaining gaps.
 kind: assessment
 scope: harness
 status: current
-reviewed: 2026-12-13
+reviewed: 2026-12-15
 ---
 
 # Implementation review
@@ -67,6 +67,14 @@ error at each boundary.
 
 ## Remaining improvements
 
+### Check scheduling under load
+
+The host limits concurrent dispatches. Each worker admits its own jobs.
+There is no shared GPU quota across machines. Before changing these limits,
+measure cold and warm memory use, time to first audio and Stop latency with
+and without competing work. Check [private storage and remote stops](../operations.md#private-state-and-remote-stops)
+before retrying a job whose owner is uncertain.
+
 ### Show executable readiness at discovery
 
 The node worker pins the completion target to its reservation. Record a
@@ -75,7 +83,7 @@ whether that configuration launched successfully.
 
 ## Verification
 
-The Windows and Linux contract workflow covers durable claims, scoped
+The Windows and Linux contract workflow checks [committed imports](../operations.md#code-graph), durable claims, scoped
 reports, delayed results, routing, cancellation, and headless generation.
 Windows fixtures also exercise the Monitor socket and workspace, worker
 telemetry, working layout recovery, named layout saves, and Codex session

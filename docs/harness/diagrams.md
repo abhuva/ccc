@@ -4,7 +4,7 @@ description: The voice workflow, Monitor views, independent jobs, and warm speec
 kind: reference
 scope: harness
 status: current
-reviewed: 2026-12-02
+reviewed: 2026-12-15
 ---
 
 # Architecture diagrams
@@ -22,10 +22,10 @@ flowchart TB
     A["Application commands"]
     H["Harness"]
     C["Call orchestrator"]
-    S["App-owned STT and TTS"]
+    S["Local or routed STT and TTS"]
     I["Desktop or phone capture"]
     R["Reply connector"]
-    K["Kindroid or saved compatible endpoint"]
+    K["Kindroid, compatible API or local model"]
     P["Windows output, phone or paired receiver"]
     D[("Local state and artifacts")]
 
@@ -47,10 +47,12 @@ flowchart TB
     P -.->|"Local render reference when available"| I
 ```
 
-The caller records delivery before contacting a provider. Uncertain sends
+The harness persists a delivery claim before contacting a provider. Uncertain sends
 remain available for desktop reconciliation. Phone capture can continue
 with a new turn after a recoverable exchange failure, and the handset can
-request recent completed audio from its active call.
+request recent completed audio from its active call. A live Kindroid reply
+can also request a [locally authorized tool](../hannah-tools.md). Only the
+conversation text goes to speech. The System receipt reports the outcome.
 
 ## Recognition after a long pause
 
@@ -66,7 +68,7 @@ sequenceDiagram
     participant M as STT residency
 
     C->>C: Listen and keep two seconds of cleaned audio
-    C->>M: Borrow on confirmed speech
+    C->>M: Borrow on acoustic activity
     M->>H: Request priority if a cold load is needed
     C->>C: Continue capturing during model load
     M-->>C: Ready to decode saved and incoming chunks

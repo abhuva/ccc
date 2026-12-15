@@ -23,42 +23,19 @@ synthesis, JevOS scoring, and local text completion.
 
 ## In Monitor
 
-- **Workspace.** Open panels from the sidebar, then dock, stack, or group
-  them. Monitor resumes your working layout when you reopen it. Use
-  **Save workspace** to update a named layout and **Save map** to keep the
-  Workspace Map arrangement. [Workspace layouts and themes](docs/operations.md#named-workspaces)
-- **Code Graph.** Index a Git commit to explore Python imports, calls, and
-  architecture findings. [Code Graph](docs/operations.md#code-graph)
-- **Bases.** Open and edit saved `.base` views over files and Markdown frontmatter in approved local
-  folders. [Bases](docs/operations.md#bases)
-- **Web Viewer.** Open a local website in a dockable panel and switch between
-  saved sites from the **Bookmarks** menu. [Web Viewer](docs/operations.md#web-viewer)
-- **Music Player.** Add several local MP3s at once and play them from a saved playlist.
-  [Music Player](docs/operations.md#music-player)
-- **Voice and monitoring.** Set speech models under **Voice** and review
-  resources, live stages, and saved routes in **Nodes**, **Timeline**, **Log**,
-  **Diagnostics**, and **Routing**. [Speech and voice cloning](docs/operations.md#tts-and-voice-cloning) · [Nodes and activity](docs/operations.md#nodes-and-activity)
-- **Processes.** Inspect the local Voice Harness services, Codex sessions, and
-  model workers with their PIDs and resource readings. [Processes](docs/operations.md#processes)
-- **Agent sessions.** **Codex → New Codex panel** creates a session on this
-  machine or a configured Office PC. Use **Codex → Session Manager** to reopen
-  sessions and review local worktree cleanup. **Codex → Agent Skills** shows
-  discovered skills and their instructions. **Hermes → Hermes Chat** connects
-  to a configured Hermes gateway. [Codex sessions](docs/operations.md#codex-sessions) · [Hermes chat](docs/operations.md#hermes-chat)
-- **Planning.** Write ideas and requests in **Planning → Inbox**. Open **Tasks**
-  to manage priorities, dependencies, and results. Use **Task Settings** to choose
-  a planning model and prompt, and enable background work for a scoped project.
-  [Task planning](docs/operations.md#task-planning)
-- **Local models and Office review.** Test prompts in **Chat → Local Model**
-  or use a saved profile in **Kindroid Hannah**. Office Pi review runs a separate
-  job over selected committed files. [Text completion](docs/operations.md#text-completion) · [Office Pi review](docs/operations.md#office-pi-review)
+Use **Open Navigation** to find panels, including ones missing from a
+custom sidebar. The [documentation map](docs/README.md) groups workflows by task.
+
+- [Workspaces](docs/operations.md#named-workspaces) · [File Explorer](docs/operations.md#file-explorer) · [Bases](docs/operations.md#bases) · [OCR](docs/operations.md#ocr-a-pdf-or-image) · [Supernote](docs/operations.md#import-a-supernote-notebook)
+- [Hannah tools and Kin Tell](docs/hannah-tools.md) · [Personal tasks](docs/operations.md#hannah-tasks) · [Phone alarms](docs/hannah-alarms.md)
+- [Project planning](docs/operations.md#task-planning) · [Code Graph](docs/operations.md#code-graph) · [Codex](docs/operations.md#codex-sessions) · [Hermes](docs/operations.md#hermes-chat)
+- [Voice settings](docs/operations.md#tts-and-voice-cloning) · [Text completion](docs/operations.md#text-completion) · [Model routing](docs/operations.md#model-routing) · [Diagnostics](docs/operations.md#nodes-and-activity)
 
 ## Develop
 
 Read [AGENTS.md](AGENTS.md) and the [documentation map](docs/README.md).
-Use `.\scripts\test.ps1` for offline tests. The verification guide lists
-full-suite batches, installed model checks, and native client acceptance.
-[Verification](docs/operations.md#verification)
+Start with a targeted `.\scripts\test.ps1 -Pattern test_call.py` run, then use
+`.\scripts\test-all.ps1 -Assets .\var` for the full [Windows offline suite](docs/operations.md#offline-verification-on-windows).
 
 ## Build the documentation
 

@@ -206,8 +206,8 @@ effective capacity are provider-dependent.
 Run `.\scripts\test.ps1 -Pattern 'test_hannah*.py'` with Node.js available.
 Synthetic tests cover split streams, local writes, App code, phone receipts,
 restart, expiry, visibility, stale data, forged requests and lost acknowledgments.
-Run `scripts/test.ps1 -Pattern test_workspace.py` with the Monitor runtime
-for the embedded Kin Tell controls. The panel fixture uses temporary data and
+Run the [Monitor groups](operations.md#offline-verification-on-windows) for
+the embedded Kin Tell controls. The panel fixture uses temporary data and
 a simulated delivery.
 
 For live acceptance, first obtain Marc's explicit approval for a disposable
