@@ -34,7 +34,7 @@ export function processPanel(request) {
     const sampled = element("p", "muted process-sampled");
     const scroller = element("div", "process-scroll");
     const table = element("table", "process-table");
-    table.setAttribute("aria-label", "Voice Harness processes on this machine");
+    table.setAttribute("aria-label", "CCC processes on this machine");
     const headings = table.createTHead().insertRow();
     const header = label => {
       const th = element("th", "", label);

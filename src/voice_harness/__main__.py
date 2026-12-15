@@ -29,7 +29,7 @@ from .task_workers import CodexTaskWorker, TaskWorkers
 
 
 def headless_loop(app, application, origin, runners):
-    print("Voice Harness is running without desktop windows.", flush=True)
+    print("CCC is running without desktop windows.", flush=True)
     if origin is not None:
         print(f"Phone gateway: {origin}", flush=True)
     print("Press Ctrl+C to stop.", flush=True)
@@ -75,7 +75,7 @@ def launch_monitor(root, assets):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Open Monitor or run the headless Voice Harness host.")
+    parser = argparse.ArgumentParser(description="Open Monitor or run the headless CCC host.")
     parser.add_argument("--root", type=Path, default=Path.cwd(), help="Directory for .env and local state")
     parser.add_argument("--assets", type=Path, help="Directory containing voice/ and pocket-tts/")
     parser.add_argument("--phone", action="store_true", help="Enable the private phone server")
@@ -116,7 +116,7 @@ def main():
         for lock in with_locks:
             lock.setStaleLockTime(0)
             if not lock.tryLock():
-                raise VoiceError("Voice Harness is already using this state or speech bundle.")
+                raise VoiceError("CCC is already using this state or speech bundle.")
         application = Application(settings, Harness(State(settings.local)))
         if args.phone:
             try:

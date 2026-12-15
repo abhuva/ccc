@@ -74,16 +74,16 @@ test("posts through the granted Kindroid relay with Office PC TLS validation", a
   const calls = await addTask();
   assert.deepEqual(calls, [
     ["secret", "tasks-token"], ["tcp", target], "POST", "closed relay",
-    ["end", "Saved in Voice Harness. Open · Fixture task · ID fixture-id · revision 1"],
+    ["end", "Saved in CCC. Open · Fixture task · ID fixture-id · revision 1"],
   ]);
 });
 
 test("reports a bad App token and leaves a lost reply unresolved", async () => {
   const denied = await addTask({ status: 401 });
-  assert.deepEqual(denied.at(-1), ["end", "--failed", "Voice Harness rejected the App token. Check tasks-token in Kindroid."]);
+  assert.deepEqual(denied.at(-1), ["end", "--failed", "CCC rejected the App token. Check tasks-token in Kindroid."]);
   const lost = await addTask({ networkError: true });
   assert.equal(lost.filter(call => call === "POST").length, 1);
-  assert.deepEqual(lost.at(-1), ["end", "--failed", "Voice Harness could not confirm the request. Check Hannah Tasks before adding it again."]);
+  assert.deepEqual(lost.at(-1), ["end", "--failed", "CCC could not confirm the request. Check Hannah Tasks before adding it again."]);
 });
 
 test("reports a relay startup failure before attempting a write", async () => {

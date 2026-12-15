@@ -1,7 +1,7 @@
 {
   "kin": 1,
   "name": "Hannah Tasks",
-  "purpose": "Save, find and update Marc's personal tasks in Voice Harness.",
+  "purpose": "Save, find and update Marc's personal tasks in CCC.",
   "run": { "entry": "node main.js", "timeout": "30s" },
   "grants": ["net:tasks.example.com", "secret:tasks-token@tasks.example.com"],
   "actions": [

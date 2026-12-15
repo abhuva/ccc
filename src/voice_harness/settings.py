@@ -138,7 +138,7 @@ class Settings:
             return {"version": 2}
         except (OSError, ValueError):
             pass
-        raise VoiceError("Could not read the local Voice Harness preferences file.")
+        raise VoiceError("Could not read the local CCC preferences file.")
 
     def _save(self, **sections):
         profile = self._read_profile()

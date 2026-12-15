@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "voice-harness"
 version = "0.1.0"
-description = "A local Windows voice call harness for Kindroid"
+description = "Chaos Control Center (CCC) runs personal workflows locally and on approved private machines"
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [

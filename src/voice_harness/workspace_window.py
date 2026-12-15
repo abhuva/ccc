@@ -239,7 +239,7 @@ class WorkspaceWindow(QMainWindow):
                  codex_directory=None, codex_session_directory=None, allow_web_frame=None, codex_picker_root=None,
                  choose_music_files=None, choose_ocr=None, ocr_picker_root="", bases=None):
         super().__init__()
-        self.setWindowTitle("Voice Harness Monitor")
+        self.setWindowTitle("CCC Monitor")
         self.resize(1240, 800)
         self.profile = QWebEngineProfile(app)
         self.web_view = QWebEngineView(self)

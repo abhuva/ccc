@@ -1,4 +1,4 @@
-"""Standalone Qt client for the Voice Harness Monitor."""
+"""Standalone Qt client for the CCC Monitor."""
 
 import argparse
 from pathlib import Path
@@ -18,7 +18,7 @@ from .timeline_view import ActivityLog, Timeline
 class MonitorWindow(QWidget):
     def __init__(self, root):
         super().__init__()
-        self.setWindowTitle("Voice Harness Monitor")
+        self.setWindowTitle("CCC Monitor")
         self.resize(1200, 720)
         layout = QVBoxLayout(self)
         self.status = QLabel("Connecting to the local harness…")
@@ -112,7 +112,7 @@ class MonitorWindow(QWidget):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Open Voice Harness Monitor.")
+    parser = argparse.ArgumentParser(description="Open CCC Monitor.")
     parser.add_argument("--root", type=Path, default=Path.cwd(), help="Directory used by the running harness")
     args = parser.parse_args()
     app = QApplication([sys.argv[0]])

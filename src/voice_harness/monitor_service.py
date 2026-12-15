@@ -213,7 +213,7 @@ class MonitorService:
                     "voice": {"operation": self.application.operation_status}}
         if command == "stop_host":
             if not self.headless:
-                raise VoiceError("Close the old Voice Harness desktop before starting a headless host.")
+                raise VoiceError("Close the old CCC desktop before starting a headless host.")
             self.application.close()
             return self.host_status()
         if command in VOICE_COMMANDS:

@@ -1,4 +1,4 @@
-"""Serve read-only Pi review jobs to enrolled Voice Harness clients."""
+"""Serve read-only Pi review jobs to enrolled CCC clients."""
 
 import argparse
 from hashlib import sha256
@@ -258,7 +258,7 @@ def main():
     with ThreadingHTTPServer((args.bind, args.port), ReviewHandler) as server:
         server.clients, server.authorization = frozenset(args.client), ("Bearer " + key).encode("ascii")
         server.worker = ReviewWorker(args.install_root / "jobs", str(args.node), PiRuntime(args.install_root))
-        print(f"Voice Harness Pi review worker listening on {args.bind}:{args.port}", flush=True)
+        print(f"CCC Pi review worker listening on {args.bind}:{args.port}", flush=True)
         try:
             server.serve_forever()
         except KeyboardInterrupt:

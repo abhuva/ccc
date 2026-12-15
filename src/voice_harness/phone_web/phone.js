@@ -302,7 +302,7 @@ function wsConnect(call, offer) {
   });
   socket.onmessage = ({ data }) => receive(call, data).catch(() => end(call, "Phone audio could not be connected."));
   socket.onclose = () => end(call, "Disconnected from the laptop.");
-  socket.onerror = () => end(call, "Could not reach Voice Harness. Check Tailscale and the laptop.");
+  socket.onerror = () => end(call, "Could not reach CCC. Check Tailscale and the laptop.");
 }
 
 const sessionPicker = byId("saved-session");

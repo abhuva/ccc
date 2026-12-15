@@ -107,6 +107,23 @@ class BasesTests(unittest.TestCase):
         runner.close()
         self.wait(lambda: runner.stopped)
 
+    def test_index_and_query_preserve_portable_sources(self):
+        base = self.write("Tasks.base", BASE)
+        note = self.write("Projects/Été.md", """---
+tags: [active]
+open: true
+score: 2
+custom: {team: "Köln"}  # keep formatting
+---
+[Funding](../Grants/春.md)
+""")
+        sources = {path: path.read_bytes() for path in (base, note)}
+        for _ in range(2):
+            self.scan()
+            self.assertEqual(self.results()["rows"][0]["path"], "Projects/Été.md")
+            for path, original in sources.items():
+                self.assertEqual(path.read_bytes(), original)
+
     def test_frontmatter_is_bounded_and_stops_before_markdown_body(self):
         data = b"\xef\xbb\xbf---\r\ntags: [on, done]\r\nactive: false\r\n---\r\n"
         stream = BytesIO(data + b"#body-tag\n" + b"\xff" * 100000)

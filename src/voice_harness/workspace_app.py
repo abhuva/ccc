@@ -623,7 +623,7 @@ def monitor_qt_args(program, *, software_rendering, windows):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Open the Voice Harness Monitor workspace.")
+    parser = argparse.ArgumentParser(description="Open the CCC Monitor workspace.")
     parser.add_argument("--root", type=Path, default=Path.cwd(), help="Directory used by the running harness")
     parser.add_argument("--assets", type=Path, help="Windows speech bundle for a host started from Monitor")
     parser.add_argument("--software-rendering", action="store_true", help="Render Monitor without Chromium GPU acceleration")
@@ -635,7 +635,7 @@ def main():
         from .workspace_window import WorkspaceWindow
     except ImportError:
         app = QApplication([sys.argv[0]])
-        QMessageBox.critical(None, "Voice Harness Monitor",
+        QMessageBox.critical(None, "CCC Monitor",
                              "The Monitor window requires Qt WebEngine. Run scripts/setup-monitor.ps1.")
         return 1
 
@@ -644,7 +644,7 @@ def main():
 
     app = QApplication(monitor_qt_args(sys.argv[0], software_rendering=args.software_rendering,
                                        windows=sys.platform == "win32"))
-    app.setApplicationDisplayName("Voice Harness Monitor")
+    app.setApplicationDisplayName("CCC Monitor")
     root = args.root.resolve()
     music = WorkspaceMusic(root)
     with WorkspaceServer(root, args.assets.resolve() if args.assets else None, music=music, jobs=clients(root)) as server:

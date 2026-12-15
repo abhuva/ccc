@@ -1,4 +1,4 @@
-"""Review explicitly selected committed text files through Voice Harness."""
+"""Review explicitly selected committed text files through CCC."""
 
 import argparse
 import json

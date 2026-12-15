@@ -30,7 +30,7 @@ if (!$ClassicMonitor -and !$explicitPhone -and ($Monitor -or !$Headless)) {
             $runtimeRoot = $root
             $runtime = Join-Path $runtimeRoot 'var/monitor-runtime'
         }
-        Write-Host 'Preparing Voice Harness Monitor. The first launch may download its dependencies.'
+        Write-Host 'Preparing CCC Monitor. The first launch may download its dependencies.'
         $setup = Join-Path $PSScriptRoot 'setup-monitor.ps1'
         try {
             & $setup -Root $runtimeRoot -IfNeeded
@@ -51,7 +51,7 @@ if (!$ClassicMonitor -and !$explicitPhone -and ($Monitor -or !$Headless)) {
     if ($Assets) { $launch.Arguments += ' --assets "{0}"' -f (Join-Path (Resolve-Path -LiteralPath $Assets).Path '.') }
     if ($SoftwareRendering) { $launch.Arguments += ' --software-rendering' }
     $process = [System.Diagnostics.Process]::Start($launch)
-    if (!$process) { throw 'Voice Harness Monitor did not start.' }
+    if (!$process) { throw 'CCC Monitor did not start.' }
     $process.Dispose()
     return
 }
@@ -70,7 +70,7 @@ if ($ClassicMonitor) {
     $module = 'voice_harness.monitor_app'
     $bootstrap = "import runpy, sys; sys.path.insert(0, sys.argv.pop(1)); runpy.run_module(sys.argv.pop(1), run_name='__main__')"
     & $python -c $bootstrap (Join-Path $code 'src') $module --root $root
-    if ($LASTEXITCODE) { throw 'Voice Harness Monitor did not start or close normally.' }
+    if ($LASTEXITCODE) { throw 'CCC Monitor did not start or close normally.' }
     return
 }
 $phoneConfig = Join-Path $root 'var/phone-launch.json'
@@ -99,4 +99,4 @@ if ($Phone) {
 if ($Headless) { $appArgs += '--headless' }
 $phonePath = Join-Path $root 'var/phone-runtime'
 & $python -c $bootstrap (Join-Path $code 'src') (Join-Path $root 'var/webrtc-audio-0.2.0') $basesPath $phonePath @appArgs
-if ($LASTEXITCODE) { throw 'Voice Harness did not start or close normally.' }
+if ($LASTEXITCODE) { throw 'CCC did not start or close normally.' }

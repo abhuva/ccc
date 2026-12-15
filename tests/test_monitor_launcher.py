@@ -35,7 +35,8 @@ throw 'Fixture stops before launching a graphical window.'
         )
 
     def run_child(self, arguments):
-        return subprocess.run(arguments, cwd=self.fixture, capture_output=True, text=True, timeout=15,
+        return subprocess.run(arguments, cwd=self.fixture, stdin=subprocess.DEVNULL,
+                              capture_output=True, encoding="oem", timeout=15,
                               env={**os.environ, "PYTHONPATH": "", "PYTHONNOUSERSITE": "1",
                                    "VOICE_HARNESS_MONITOR_FIXTURE": str(self.fixture)},
                               creationflags=subprocess.CREATE_NO_WINDOW)
@@ -46,12 +47,32 @@ throw 'Fixture stops before launching a graphical window.'
         completed = self.run_child([ENGINE, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
                                     str(code / "scripts" / "start.ps1"), "-Monitor", *map(str, arguments)])
         self.assertNotEqual(completed.returncode, 0)
-        self.assertIn("Preparing Voice Harness Monitor", completed.stdout)
+        self.assertIn("Preparing CCC Monitor", completed.stdout)
         self.assertIn("Fixture stops before launching a graphical window.", completed.stderr)
         expected = [str(runtime_root), "True"]
         if fallback:
             expected.extend([str(fallback), "True"])
         self.assertEqual(marker.read_text().splitlines(), expected)
+
+    def test_batch_shortcuts_in_a_path_with_spaces_launch_once_and_return_failure(self):
+        launcher = self.root / "scripts" / "start.ps1"
+        launcher.write_text(
+            """param([switch]$Monitor)
+Add-Content -LiteralPath "$PSScriptRoot/flags.txt" -Value ([string][bool]$Monitor)
+[Console]::Error.WriteLine('Fixture setup failed')
+exit 17
+""", encoding="ascii")
+        marker = launcher.with_name("flags.txt")
+        for name, flag in (("Start CCC.bat", "True"), ("Start Monitor.bat", "True"),
+                           ("Start Voice Harness.bat", "False")):
+            with self.subTest(name=name):
+                batch = self.root / name
+                shutil.copyfile(SCRIPTS.parent / name, batch)
+                result = self.run_child([os.environ["ComSpec"], "/d", "/c", str(batch)])
+                self.assertEqual(result.returncode, 17, result.stderr)
+                self.assertIn("Fixture setup failed", result.stderr)
+                self.assertEqual(marker.read_text().splitlines(), [flag])
+                marker.unlink()
 
     def test_missing_runtime_runs_setup_for_the_requested_root(self):
         separate_state = self.fixture / "Separate Monitor state"

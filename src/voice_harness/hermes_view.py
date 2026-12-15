@@ -53,7 +53,7 @@ class HermesChat(QWidget):
         form = QFormLayout(self.settings_page)
         self.endpoint = QLineEdit()
         form.addRow("&API origin", self.endpoint)
-        help_text = QLabel("Use the local Hermes launcher, or set HERMES_API_KEY in the Voice Harness "
+        help_text = QLabel("Use the local Hermes launcher, or set HERMES_API_KEY in the CCC "
                            "local .env for a separately configured server.",
                            wordWrap=True)
         form.addRow(help_text)

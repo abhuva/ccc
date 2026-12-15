@@ -40,7 +40,7 @@ def identity(directory):
     try:
         return NodeIdentity(node_id(path.read_text("ascii").strip()), gethostname())
     except (OSError, ValueError):
-        raise VoiceError("Could not read this machine's Voice Harness node ID.") from None
+        raise VoiceError("Could not read this machine's CCC node ID.") from None
 
 
 def stt_offer(options):

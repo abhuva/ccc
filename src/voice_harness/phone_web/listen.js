@@ -55,7 +55,7 @@ form.addEventListener("submit", async (event) => {
         try { localStorage.setItem("voice-harness-receiver-name", deviceName.value.trim()); } catch {}
         form.hidden = true;
         stop.hidden = false;
-        status.textContent = "Playback ready. Select this device in Voice Harness on the host.";
+        status.textContent = "Playback ready. Select this device in CCC on the host.";
       } else if (message.type === "flush") {
         clearPlayback(receiver);
       } else if (message.type === "ended") {

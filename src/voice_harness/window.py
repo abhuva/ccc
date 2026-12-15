@@ -23,7 +23,7 @@ class Window(QWidget):
 
     def __init__(self, application, *, open_monitor=None):
         super().__init__()
-        self.setWindowTitle("Voice Harness")
+        self.setWindowTitle("Chaos Control Center")
         self.resize(1060, 630)
         self._display = None
         self.application = application
@@ -40,7 +40,7 @@ class Window(QWidget):
         self.navigation = TabNavigation(("Chat", "Decision", "Hermes"), pages)
         outer.addWidget(self.navigation)
         self.content_scroll = QScrollArea()
-        self.content_scroll.setAccessibleName("Voice Harness content")
+        self.content_scroll.setAccessibleName("CCC content")
         self.content_scroll.setFrameShape(QFrame.Shape.NoFrame)
         self.content_scroll.setWidgetResizable(True)
         outer.addWidget(self.content_scroll, 1)
@@ -123,7 +123,7 @@ class Window(QWidget):
         self.monitor_button = QPushButton("&Monitor")
         if open_monitor is not None:
             self.monitor_button.clicked.connect(
-                lambda: None if open_monitor() else self.status.setText("Could not open Voice Harness Monitor."))
+                lambda: None if open_monitor() else self.status.setText("Could not open CCC Monitor."))
         self.monitor_button.setEnabled(open_monitor is not None)
         controls.addWidget(self.monitor_button)
 

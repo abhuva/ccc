@@ -1,4 +1,4 @@
-"""Submit a scoped review through the Voice Harness queue and artifact catalog."""
+"""Submit a scoped review through the CCC queue and artifact catalog."""
 
 from dataclasses import asdict
 import json

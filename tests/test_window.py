@@ -12,7 +12,7 @@ from uuid import uuid4
 
 from PyQt6.QtCore import QPoint, QRect, Qt
 from PyQt6.QtTest import QTest
-from PyQt6.QtWidgets import QApplication, QToolButton
+from PyQt6.QtWidgets import QApplication, QLabel, QToolButton
 
 from voice_harness.application import Application
 from voice_harness.contracts import Message, VoiceError
@@ -345,7 +345,14 @@ class WindowTests(unittest.TestCase):
         self.assertIn("Received", heading.text())
         self.assertEqual(row.findChild(QToolButton, "toolCall").toolTip(), details)
         view.put("receipt", "System", "Voice Harness", "Saved task")
+        badges = view.entries["receipt"][0].findChildren(QLabel)
+        self.assertIn(("CCC", "Local system status"), [(b.text(), b.accessibleName()) for b in badges])
         self.assertTrue(view.entries["receipt"][0].findChild(QToolButton, "toolCall").isHidden())
+
+    def test_desktop_identity_and_accessible_navigation(self):
+        self.assertEqual(self.window.windowTitle(), "Chaos Control Center")
+        self.assertEqual(self.window.navigation.groups.accessibleName(), "CCC sections")
+        self.assertEqual(self.window.content_scroll.accessibleName(), "CCC content")
 
     def test_immediate_progress_navigation_stop_and_terminal_state(self):
         working = Event()

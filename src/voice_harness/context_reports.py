@@ -161,7 +161,7 @@ def make_reports(facts, previous, now):
             continue
         for key in sorted(SLOT_KEYS, key=lambda k: k != preferred.get(identity)):
             old = slots.get(key, {})
-            text = old.get("text", "Voice Harness observations (UTC)") + "\n" + fact.line()
+            text = old.get("text", "CCC observations (UTC)") + "\n" + fact.line()
             if len(text.encode("utf-16-le")) > 2000:
                 continue
             slots[key] = {"text": text, "members": [*old.get("members", []), identity],

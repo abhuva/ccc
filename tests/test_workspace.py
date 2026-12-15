@@ -380,6 +380,9 @@ class WorkspaceTests(unittest.TestCase):
         javascript(f"{pill}.dispatchEvent(new PointerEvent('pointerleave'))")
         wait_for(f"!{preview}.matches(':popover-open')")
         self.assertIn(("session_refresh_history", ident), self.monitor.commands)
+        session["page"]["messages"].append({"id": "receipt", "speaker": "System",
+                                             "origin": "Voice Harness", "body": "Saved task"})
+        wait_for("[...document.querySelectorAll('.sessions-view .muted')].some(el => el.textContent === 'CCC')")
         session["provider"] = "local"
         wait_for(f"{refresh}?.hidden === true")
 
@@ -413,6 +416,8 @@ class WorkspaceTests(unittest.TestCase):
         wait_for(f"Boolean({launcher})")
         javascript(f"{launcher}.click()")
         wait_for("document.querySelector('.process-group button')?.textContent === 'Codex service'")
+        self.assertEqual(javascript("document.querySelector('.process-table').getAttribute('aria-label')"),
+                         "CCC processes on this machine")
         self.assertTrue(javascript("document.querySelector('.process-sampled').textContent.includes('Adapter VRAM in use 449 MiB')"))
         self.assertTrue(javascript("document.querySelector('.process-table th:last-child button').textContent === 'Attributed VRAM'"))
         self.assertTrue(javascript("document.querySelector('.process-group')?.textContent.includes('300 MiB')"))
@@ -3593,10 +3598,13 @@ views:
         javascript, wait_for = page_controls(lambda: page, 5)
 
         wait_for("document.querySelector('#open-navigation')?.disabled === false")
+        self.assertEqual(window.windowTitle(), "CCC Monitor")
+        self.assertEqual(javascript("document.title"), "CCC Monitor")
+        self.assertEqual(javascript("location.pathname"), "/")
         self.assertTrue(javascript("""document.querySelector('.masthead #workspace-sidebar-toggle')
             .nextElementSibling.matches('#open-navigation[aria-label="Open Navigation"]')"""))
         self.assertIs(javascript("""!!document.querySelector('#open-modules, #workspace-sidebar #open-navigation')
-            || /Voice Harness|Monitor workspace/i.test(document.querySelector('.masthead').textContent)"""), False)
+            || /Voice Harness|Chaos Control Center|CCC|Monitor workspace/i.test(document.querySelector('.masthead').textContent)"""), False)
         self.assertEqual(reads.call_count, 0)
         javascript("""window.navigationRequests = [];
             const fetchOriginal = window.fetch;

@@ -127,7 +127,7 @@ class CodexRpc:
         self.reader.start()
 
     def initialize(self, *, deadline=None):
-        self.call("initialize", {"clientInfo": {"name": "voice_harness", "title": "Voice Harness", "version": "0.1.0"}},
+        self.call("initialize", {"clientInfo": {"name": "voice_harness", "title": "Chaos Control Center", "version": "0.1.0"}},
                   deadline=deadline)
         self.write({"method": "initialized"}, deadline=deadline)
 

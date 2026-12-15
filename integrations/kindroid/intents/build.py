@@ -13,7 +13,7 @@ def build(root):
     for program in ("hannah-tasks", "hannah-alarms"):
         manifest = json.loads((HERE.parent / program / "kin.json").read_text("utf-8"))
         manifest["grants"] = []
-        manifest["purpose"] = ("Request actions in Voice Harness. Only the harness can confirm results. "
+        manifest["purpose"] = ("Request actions in CCC. Only the harness can confirm results. "
                                + manifest["purpose"])
         for action in manifest["actions"]:
             action["description"] += " Express intent only. Never claim success without a separate receipt."

@@ -64,7 +64,7 @@ final class PhoneApi {
 
     private String httpError(int code, String fallback) {
         return switch (code) {
-            case 502, 503, 504 -> "The Voice Harness phone service at " + host()
+            case 502, 503, 504 -> "The CCC phone service at " + host()
                     + " is unavailable (HTTP " + code + "). Check that it is running.";
             default -> host() + " " + fallback + " (HTTP " + code + ").";
         };

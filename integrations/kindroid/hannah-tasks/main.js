@@ -81,12 +81,12 @@ async function run() {
   if (action === "add") data.requestId = randomUUID().replaceAll("-", "");
   const [target, token] = bridge();
   const { status, result } = await send(target, token, data);
-  if (status === 401) throw new Error("Voice Harness rejected the App token. Check tasks-token in Kindroid.");
+  if (status === 401) throw new Error("CCC rejected the App token. Check tasks-token in Kindroid.");
   if (status !== 200) {
     throw new Error(status === 409 && typeof result?.error === "string"
-      ? result.error : "Voice Harness did not accept the task request.");
+      ? result.error : "CCC did not accept the task request.");
   }
-  if (action !== "find") return "Saved in Voice Harness. " + display(result.task);
+  if (action !== "find") return "Saved in CCC. " + display(result.task);
   if (!result.tasks.length) return data.id ? "Task unavailable." : "No matching open tasks.";
   const tasks = result.tasks.map(display).join("\n");
   return result.more ? tasks + "\nMore matches are available. Narrow the search." : tasks;
@@ -97,7 +97,7 @@ run().then(
   error => {
     const message = ["TimeoutError", "AbortError"].includes(error.name) || error instanceof TypeError
         || ["ECONNRESET", "ECONNREFUSED", "EPIPE", "ETIMEDOUT"].includes(error.code)
-      ? "Voice Harness could not confirm the request. Check Hannah Tasks before adding it again."
+      ? "CCC could not confirm the request. Check Hannah Tasks before adding it again."
       : error.message;
     execFileSync("kin", ["end", "--failed", message], { stdio: "inherit" });
   },

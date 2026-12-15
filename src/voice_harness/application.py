@@ -278,7 +278,7 @@ class Application:
             controls = self.controls(phone=phone is not None)
             if not controls.can_call:
                 if self.closing:
-                    message = "Voice Harness is closing."
+                    message = "CCC is closing."
                 elif controls.busy:
                     message = "The laptop is busy. Wait for the current operation to end."
                 else:

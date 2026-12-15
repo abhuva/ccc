@@ -84,7 +84,7 @@ class SessionStore:
                 db.execute("ALTER TABLE turn ADD COLUMN tool_call TEXT NOT NULL DEFAULT ''")
                 db.execute("PRAGMA user_version = 5")
             elif version != 5:
-                raise VoiceError("The session database requires a different version of Voice Harness.")
+                raise VoiceError("The session database requires a different version of CCC.")
             db.execute("UPDATE tool_receipt SET outcome = 'uncertain' WHERE outcome = 'sending'")
             db.execute("UPDATE turn SET status = 'interrupted' WHERE status = 'pending'")
             db.executemany("UPDATE turn SET status = 'uncertain' WHERE id = ? AND status IN ('interrupted', 'uncertain')"

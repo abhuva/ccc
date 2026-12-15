@@ -18,7 +18,7 @@ class TabNavigation(QWidget):
         layout.setSpacing(2)
 
         self.groups = QTabBar()
-        self.groups.setAccessibleName("Voice Harness sections")
+        self.groups.setAccessibleName("CCC sections")
         self.groups.setExpanding(False)
         font = self.groups.font()
         font.setBold(True)

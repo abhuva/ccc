@@ -1,4 +1,4 @@
-"""Bounded requests between approved Voice Harness nodes."""
+"""Bounded requests between approved CCC nodes."""
 
 import ipaddress
 from http.client import HTTPConnection, HTTPException, HTTPResponse

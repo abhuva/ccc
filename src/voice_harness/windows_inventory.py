@@ -1,4 +1,4 @@
-"""Discover local Voice Harness launchers and process ancestry on Windows."""
+"""Discover local CCC launchers and process ancestry on Windows."""
 
 import json
 import os

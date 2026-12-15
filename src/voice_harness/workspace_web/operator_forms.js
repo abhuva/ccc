@@ -193,7 +193,8 @@ export function transcript(root, entries, key, { outgoing, renderBody } = {}) {
     if (outgoing) row.classList.toggle("outgoing", outgoing(message));
     const meta = row.children[1];
     setText(row.firstChild, speaker);
-    setText(meta, [origin, note].filter(Boolean).join(" · "));
+    const source = speaker === "System" && origin === "Voice Harness" ? "CCC" : origin;
+    setText(meta, [source, note].filter(Boolean).join(" · "));
     setHidden(meta, !origin && !note);
     if (renderBody) renderBody(row.lastChild, body, message);
     else setText(row.lastChild, body);

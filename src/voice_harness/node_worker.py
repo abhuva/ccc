@@ -799,7 +799,7 @@ def serve(bind, port, clients, token, worker, *, settings_clients=None):
         server.authorization = ("Bearer " + token).encode("ascii")
         server.settings_clients = settings_clients or {}
         worker.start()
-        print(f"Voice Harness worker {worker.identity.name} on {bind}:{port}", flush=True)
+        print(f"CCC worker {worker.identity.name} on {bind}:{port}", flush=True)
         try:
             server.serve_forever()
         except KeyboardInterrupt:
